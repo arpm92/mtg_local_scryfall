@@ -117,6 +117,9 @@ def catalog_record_from_scryfall(card):
         "set_name": card.get("set_name") or "", "scryfall_uri": card.get("scryfall_uri") or "",
         "image_uris": card.get("image_uris") or {},
         "card_faces": card.get("card_faces") or [],
+        # Preserve Scryfall's token/emblem relationships for unowned cards in
+        # proposal decks; these are needed by the deck builder's token panel.
+        "all_parts": card.get("all_parts") or [],
     }
 
 
@@ -142,12 +145,19 @@ def attach_scryfall_catalogs(decks, owned_cards, bulk_path):
     owned_names = {str(card.get("name") or "").casefold() for card in owned_cards or []}
     requested_by_deck = {}
     for index, deck in enumerate(decks):
-        existing = {str(card.get("name") or "").casefold() for card in deck.get("card_catalog") or []}
+        catalog_by_name = {
+            str(card.get("name") or "").casefold(): card
+            for card in deck.get("card_catalog") or []
+        }
         requested_by_deck[index] = {
             str(name).strip().casefold()
             for section in ("main", "sideboard", "commanders")
             for name in (deck.get(section) or {})
-            if str(name).strip().casefold() not in owned_names | existing
+            if str(name).strip().casefold() not in owned_names
+            and (
+                str(name).strip().casefold() not in catalog_by_name
+                or "all_parts" not in catalog_by_name[str(name).strip().casefold()]
+            )
         }
     requested = set().union(*requested_by_deck.values()) if requested_by_deck else set()
     if not requested or not bulk_path or not Path(bulk_path).is_file():
@@ -162,10 +172,19 @@ def attach_scryfall_catalogs(decks, owned_cards, bulk_path):
                 break
     changed = {}
     for index, names in requested_by_deck.items():
-        found = [resolved[name] for name in names if name in resolved]
-        if found:
-            decks[index].setdefault("card_catalog", []).extend(found)
-            changed[index] = found
+        if names.intersection(resolved):
+            catalog = decks[index].setdefault("card_catalog", [])
+            catalog_by_name = {
+                str(card.get("name") or "").casefold(): card for card in catalog
+            }
+            for name in names:
+                if name not in resolved:
+                    continue
+                if name in catalog_by_name:
+                    catalog_by_name[name].update(resolved[name])
+                else:
+                    catalog.append(resolved[name])
+            changed[index] = [resolved[name] for name in names if name in resolved]
     return changed
 
 
@@ -185,6 +204,7 @@ def display_cards_for_deck(deck):
             "rarity": card.get("rarity") or "",
             "setCodes": [card.get("set")] if card.get("set") else [],
             "printings": [], "colorIdentity": card.get("color_identity") or [],
+            "relatedTokens": related_tokens(card),
         }
     return display
 

@@ -332,7 +332,9 @@ function requiredTokens() {
   const tokens = new Map();
   for (const section of ['commanders', 'main', 'sideboard']) {
     for (const name of Object.keys(state.deck[section])) {
-      const card = state.all.find(item => item.name === name);
+      // Include owned collection cards and Scryfall catalog cards for
+      // unowned proposal cards shown only in the deck editor.
+      const card = deckCardForDisplay(name);
       for (const token of card?.relatedTokens || []) {
         if (!tokens.has(token.id)) tokens.set(token.id, {...token, createdBy: new Set()});
         tokens.get(token.id).createdBy.add(name);
