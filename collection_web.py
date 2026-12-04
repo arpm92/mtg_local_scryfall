@@ -965,14 +965,19 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                             "summary": prepared["summary"], "unmatched": prepared["unmatched"],
                         })
                         return
-                    result = import_store.add(prepared)
+                    base_rows = []
+                    if prepared["mode"] == "bulk" and collection_csv:
+                        _, base_rows, _, _ = read_csv(collection_csv)
+                    result = import_store.add(prepared, existing_rows=base_rows)
                     if result["added"]:
                         self.refresh_collection()
                     self.send_json(201 if result["added"] else 200, {
                         "added": result["added"], "mode": prepared["mode"],
                         "summary": prepared["summary"], "unmatched": prepared["unmatched"],
+                        "addedCopies": result.get("added_copies", 0),
+                        "alreadyPresentCopies": result.get("already_present_copies", 0),
                         "deck": prepared.get("deck"),
-                        "message": ("Imported into collection." if prepared["mode"] == "bulk"
+                        "message": ("Collection export processed." if prepared["mode"] == "bulk"
                                     else "Deck scan imported and card copies reserved."),
                     })
                     return

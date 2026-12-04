@@ -1046,13 +1046,30 @@ class CollectionWebTests(unittest.TestCase):
                     request = Request(base + "/api/import", data=body, headers={"Content-Type": "application/json"})
                     with urlopen(request) as response:
                         self.assertEqual(response.status, 201)
+                        if upload["mode"] == "bulk":
+                            imported = json.loads(response.read())
+                            self.assertEqual(imported["addedCopies"], 1)
+                            self.assertEqual(imported["alreadyPresentCopies"], 1)
+
+                # A changed full export reports the current total, not a delta.
+                body = json.dumps({
+                    "mode": "bulk", "deckName": "",
+                    "csvBase64": base64.b64encode(
+                        b"Name,Quantity,Set code\nTest Card,3,TST\n"
+                    ).decode("ascii"),
+                }).encode("utf-8")
+                request = Request(base + "/api/import", data=body, headers={"Content-Type": "application/json"})
+                with urlopen(request) as response:
+                    updated = json.loads(response.read())
+                    self.assertEqual(updated["addedCopies"], 0)
+                    self.assertEqual(updated["alreadyPresentCopies"], 3)
                 with urlopen(base + "/api/collection") as response:
                     collection = json.loads(response.read())
                 card = collection["cards"][0]
                 self.assertEqual(collection["summary"]["rows"], 3)
-                self.assertEqual(card["quantity"], 4)
+                self.assertEqual(card["quantity"], 3)
                 self.assertEqual(card["availability"]["reserved"], 1)
-                self.assertEqual(card["availability"]["available"], 3)
+                self.assertEqual(card["availability"]["available"], 2)
                 with urlopen(base + "/api/decks") as response:
                     self.assertEqual(json.loads(response.read())[0]["format"], "scanned")
 
@@ -1063,8 +1080,8 @@ class CollectionWebTests(unittest.TestCase):
                     self.assertTrue(json.loads(response.read())["removed"])
                 with urlopen(base + "/api/collection") as response:
                     card = json.loads(response.read())["cards"][0]
-                self.assertEqual(card["quantity"], 4, "deleting a scan deck must retain owned cards")
-                self.assertEqual(card["availability"]["available"], 4)
+                self.assertEqual(card["quantity"], 3, "deleting a scan deck must retain owned cards")
+                self.assertEqual(card["availability"]["available"], 3)
             finally:
                 server.shutdown()
                 server.server_close()

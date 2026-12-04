@@ -58,6 +58,48 @@ class CollectionImportTests(unittest.TestCase):
         self.assertEqual(len(store.imported_rows()), 2)
         self.assertEqual(store.scanned_decks(), [result["deck"]])
 
+    def test_bulk_snapshot_adds_only_quantity_increase_and_ignores_existing_copies(self):
+        store = CollectionImportStore(self.root / "imports.json")
+        existing = [{
+            "Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a",
+            "Scryfall ID": "existing-printing",
+        }]
+
+        first = prepare_upload(b"Name,Quantity\nAbrade,5\n", self.bulk, mode="bulk")
+        added = store.add(first, existing_rows=existing)
+
+        self.assertEqual(added["added_copies"], 3)
+        self.assertEqual(added["already_present_copies"], 2)
+        self.assertEqual([row["Quantity"] for row in store.imported_rows()], ["3"])
+        self.assertFalse(store.add(first, existing_rows=existing)["added"])
+
+        changed_export = prepare_upload(
+            b"Name,Quantity\nAbrade,5\nIsland,2\n", self.bulk, mode="bulk"
+        )
+        added = store.add(changed_export, existing_rows=existing)
+
+        self.assertEqual(added["added_copies"], 2)
+        self.assertEqual(added["already_present_copies"], 5)
+        self.assertEqual(
+            [(row["Name"], row["Quantity"]) for row in store.imported_rows()],
+            [("Abrade", "3"), ("Island", "2")],
+        )
+
+    def test_new_bulk_snapshot_with_no_increase_does_not_add_cards_twice(self):
+        store = CollectionImportStore(self.root / "imports.json")
+        existing = [{"Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a"}]
+        first = prepare_upload(b"Name,Quantity\nAbrade,3\n", self.bulk, mode="bulk")
+        store.add(first, existing_rows=existing)
+
+        reformatted_export = prepare_upload(
+            b"Quantity;Name\r\n3;Abrade\r\n", self.bulk, mode="bulk"
+        )
+        added = store.add(reformatted_export, existing_rows=existing)
+
+        self.assertEqual(added["added_copies"], 0)
+        self.assertEqual(added["already_present_copies"], 3)
+        self.assertEqual([row["Quantity"] for row in store.imported_rows()], ["1"])
+
     def test_unknown_and_ambiguous_cards_are_reported_without_creating_partial_deck(self):
         source = b"Name,Quantity\nAbrade,1\nMissing Card,1\n"
         result = prepare_upload(source, self.bulk, mode="deck", deck_name="Incomplete Scan")

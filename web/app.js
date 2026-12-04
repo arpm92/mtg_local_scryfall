@@ -210,7 +210,12 @@ $('#import-form').addEventListener('submit', async event => {
       return;
     }
     const summary = result.summary;
-    status.textContent = `${result.added ? result.message : 'This exact CSV was already imported.'} ${summary.rows} rows · ${summary.matched_rows} matched · ${summary.unmatched_rows} unmatched · ${summary.copies} copies.`;
+    const outcome = result.mode === 'bulk'
+      ? (result.added
+        ? `Collection updated: ${result.addedCopies} new copies added; ${result.alreadyPresentCopies} were already counted.`
+        : 'This exact export was already processed; it added no copies.')
+      : (result.added ? result.message : 'This exact deck scan was already imported.');
+    status.textContent = `${outcome} ${summary.rows} rows analyzed · ${summary.matched_rows} matched · ${summary.unmatched_rows} unmatched · ${summary.copies} copies in file.`;
     if (result.unmatched?.length) $('#import-unmatched').innerHTML = `<h3>Unmatched cards</h3><ul>${result.unmatched.map(item => `<li><b>${escapeHtml(item['Card Name'])}</b> — ${escapeHtml(item.Reason)}</li>`).join('')}</ul>`;
     if (result.added) {
       await reloadCollection();

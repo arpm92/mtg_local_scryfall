@@ -7,7 +7,7 @@ import json
 import os
 import tempfile
 import threading
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from pathlib import Path
 
 from enrich_mtg_collection import (
@@ -26,6 +26,98 @@ from enrich_mtg_collection import (
 
 _STORE_LOCK = threading.RLock()
 _STORE_VERSION = 1
+
+
+def _row_value(row, *names):
+    values = {str(key).strip().casefold(): value for key, value in row.items()}
+    for name in names:
+        value = values.get(name.casefold())
+        if value is not None and str(value).strip():
+            return str(value).strip()
+    return ""
+
+
+def _inventory_key(row):
+    name = _row_value(row, "Oracle Name", "Name", "Card Name")
+    if name:
+        return "name:" + " ".join(name.casefold().split())
+    oracle_id = _row_value(row, "Scryfall Oracle ID", "Oracle ID")
+    return "oracle:" + oracle_id.casefold() if oracle_id else ""
+
+
+def _printing_key(row):
+    finish = _row_value(row, "Foil", "Finish").casefold()
+    language = _row_value(row, "Language").casefold()
+    scryfall_id = _row_value(row, "Scryfall ID", "Scryfall Card ID")
+    if scryfall_id:
+        return "id:{}|{}|{}".format(scryfall_id.casefold(), finish, language)
+    set_code = _row_value(row, "Set code", "Set Code", "Set")
+    collector = _row_value(row, "Collector number", "Collector Number", "Collector #")
+    if set_code and collector:
+        return "set:{}:{}|{}|{}".format(
+            set_code.casefold(), collector.casefold(), finish, language
+        )
+    return "card"
+
+
+def _quantity(row):
+    try:
+        return max(0, int(_row_value(row, "Quantity", "Qty") or "1"))
+    except ValueError:
+        return 0
+
+
+def _bulk_snapshot_delta(uploaded_rows, existing_rows):
+    """Return only copies above the quantities already in the collection.
+
+    Bulk ManaBox files are treated as snapshots: for each card identity, the
+    uploaded quantity is the current total, not an amount to add again.
+    Printing keys are used to preserve the incoming printing when computing
+    increases; card names reconcile older rows that lack Scryfall identifiers.
+    """
+    current_by_card = defaultdict(int)
+    current_by_printing = defaultdict(int)
+    for row in existing_rows:
+        identity = _inventory_key(row)
+        if not identity:
+            continue
+        quantity = _quantity(row)
+        current_by_card[identity] += quantity
+        current_by_printing[(identity, _printing_key(row))] += quantity
+
+    incoming_by_card = OrderedDict()
+    for row in uploaded_rows:
+        identity = _inventory_key(row)
+        if not identity:
+            continue
+        printing = _printing_key(row)
+        incoming_by_card.setdefault(identity, OrderedDict()).setdefault(printing, []).append(row)
+
+    deltas = []
+    added_copies = 0
+    uploaded_copies = sum(_quantity(row) for row in uploaded_rows)
+    for identity, printings in incoming_by_card.items():
+        incoming_total = sum(
+            _quantity(row) for rows in printings.values() for row in rows
+        )
+        remaining = max(0, incoming_total - current_by_card[identity])
+        if not remaining:
+            continue
+        for printing, rows in printings.items():
+            incoming_printing_total = sum(_quantity(row) for row in rows)
+            excess = max(
+                0, incoming_printing_total - current_by_printing[(identity, printing)]
+            )
+            take = min(remaining, excess)
+            if take:
+                delta_row = dict(rows[0])
+                delta_row["Quantity"] = str(take)
+                deltas.append(delta_row)
+                added_copies += take
+                remaining -= take
+            if not remaining:
+                break
+    return deltas, added_copies, max(0, uploaded_copies - added_copies)
 
 
 def prepare_upload(csv_bytes, bulk_path, mode="bulk", deck_name=None, indexes=None):
@@ -170,7 +262,7 @@ class CollectionImportStore:
         ))
         return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
-    def add(self, prepared):
+    def add(self, prepared, existing_rows=None):
         """Save a prepared upload once; return ``added=False`` on re-upload."""
         if prepared.get("mode") == "deck" and not prepared.get("deck"):
             raise ValueError("A deck scan must fully match before it can be saved.")
@@ -179,8 +271,13 @@ class CollectionImportStore:
         import_key = self._key(prepared)
         with _STORE_LOCK:
             ledger = self._load()
-            if any(item.get("key") == import_key for item in ledger["imports"]):
-                return {"added": False, "key": import_key}
+            previous = next((item for item in ledger["imports"] if item.get("key") == import_key), None)
+            if previous:
+                return {
+                    "added": False, "key": import_key,
+                    "added_copies": previous.get("added_copies", 0),
+                    "already_present_copies": previous.get("already_present_copies", 0),
+                }
             if prepared.get("mode") == "deck":
                 requested_name = str(prepared.get("deck_name") or "").casefold()
                 if any(
@@ -188,18 +285,35 @@ class CollectionImportStore:
                     for item in ledger["imports"]
                 ):
                     raise ValueError("A scanned deck with this name already exists.")
+            added_copies = sum(_quantity(row) for row in prepared["rows"])
+            already_present_copies = 0
+            rows_to_store = prepared["rows"]
+            if prepared.get("mode") == "bulk":
+                current_rows = list(existing_rows or [])
+                current_rows.extend(
+                    row for item in ledger["imports"] for row in item.get("rows", [])
+                )
+                rows_to_store, added_copies, already_present_copies = _bulk_snapshot_delta(
+                    prepared["rows"], current_rows
+                )
             record = {
                 "key": import_key,
                 "mode": prepared["mode"],
                 "deck_name": prepared.get("deck_name") or "",
                 "sha256": prepared["sha256"],
                 "summary": prepared.get("summary") or {},
-                "rows": prepared["rows"],
+                "rows": rows_to_store,
+                "added_copies": added_copies,
+                "already_present_copies": already_present_copies,
                 "deck": prepared.get("deck"),
             }
             ledger["imports"].append(record)
             self._write(ledger)
-        return {"added": True, "key": import_key}
+        return {
+            "added": True, "key": import_key,
+            "added_copies": added_copies,
+            "already_present_copies": already_present_copies,
+        }
 
     def _write(self, ledger):
         self.path.parent.mkdir(parents=True, exist_ok=True)
