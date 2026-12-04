@@ -5,11 +5,12 @@
 This repository is a small, dependency-free Python CLI for enriching Magic: The Gathering collection exports with Scryfall Oracle data.
 
 - `enrich_mtg_collection.py`: command-line entry point and all enrichment, matching, caching, and CSV I/O logic.
-- `collection_web.py` and `web/`: dependency-free local collection server and browser interface.
+- `collection_web.py`, `collection_database.py`, and `web/`: local collection server, SQLite persistence, and browser interface.
 - `collection_export_*.csv`: ManaBox-style input data. Treat collection exports as user data, not source code.
 - `.scryfall_cache/`: generated bulk-data cache created on first online run.
 - `tests/`: `unittest` regression coverage for CSV parsing, matching, layouts, caching, and output preservation.
-- `*_enriched.csv` and `*_unmatched.csv`: generated outputs; do not edit them as source files.
+- `outputs/mtg_collection.sqlite3`: runtime source of truth for owned collection rows, import history, and saved deck records. It is generated data; never edit it manually.
+- `*_enriched.csv` and `*_unmatched.csv`: import/export files; do not edit them as application storage after the database has been initialized.
 
 If the program grows, move reusable logic into an `mtg_enricher/` package while keeping tests under `tests/`.
 

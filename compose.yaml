@@ -14,6 +14,7 @@ services:
       CODEX_HOME: /codex
       MTG_CODEX_CWD: /tmp
       MTG_FORGE_DIR: /opt/forge
+      MTG_DATABASE_PATH: ${MTG_DATABASE_PATH:-/app/outputs/mtg_collection.sqlite3}
     volumes:
       - type: bind
         source: ${MTG_PROJECT_PATH:?Set MTG_PROJECT_PATH}

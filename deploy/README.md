@@ -1,18 +1,20 @@
 # Portainer deployment
 
-This stack packages the collection and deck builder, and installs Codex CLI for the optional chat panel. The enriched collection and Scryfall cache are mounted read-only; saved decks and Codex's sign-in/session data persist in host directories.
+This stack packages the collection and deck builder, and installs Codex CLI for the optional chat panel. The enriched collection and Scryfall cache are mounted read-only; SQLite, deck exports, simulation output, and Codex sign-in/session data persist in host directories.
 
 ## Prepare the host
 
-1. Put a checkout of this repository on the home server (for example, `E:\repos\mtg`). Keep the collection, `.scryfall_cache`, `outputs`, and `.codex-home` on that host so Docker can bind-mount them.
+1. Put a checkout of this repository on the home server (for example, `E:\repos\mtg`). Keep the collection, `.scryfall_cache`, `outputs`, and `.codex-home` on that host so Docker can bind-mount them. SQLite defaults to `outputs\mtg_collection.sqlite3` and can be changed with `MTG_DATABASE_PATH`.
 2. Copy `.env.portainer.example` to a server-local `.env.portainer`. Set the Windows paths and the server's LAN address. If using Portainer's Git stack, enter the same values under **Environment variables**.
 3. Confirm the enriched CSV and `.scryfall_cache\oracle_cards.jsonl.gz` exist and that `outputs\commander`, `outputs\pauper`, `outputs\standard`, `outputs\legacy`, and `.codex-home` are writable by Docker Desktop. Create the Codex data directory before deploying: `New-Item -ItemType Directory -Force .codex-home`.
+
+On first startup with an empty database, the app imports the enriched CSV rows, legacy `outputs\collection_imports.json` ledger, and saved deck JSON files. It writes a pre-migration copy under `outputs\backups\pre-sqlite-<timestamp>\`. The original CSV and JSON files are retained. Back up `mtg_collection.sqlite3` with the rest of `outputs`; it is the live source for collection additions/import history and saved deck records after migration.
 
 ## Deploy in Portainer
 
 Create a Stack using this repository's Git URL and `compose.yaml`, or run `docker compose --env-file .env.portainer up -d --build` from the checkout on the server. Portainer builds the image and starts the container. The internal web app has no login. The default URL for the documented server is `http://192.168.50.102:8015/`.
 
-To update the app, pull/redeploy the stack with **Re-pull image and redeploy** enabled. Collection updates are separate: refresh/enrich the CSV on the host, then restart the stack if the CSV changed.
+To update the app, pull/redeploy the stack with **Re-pull image and redeploy** enabled. After the first SQLite migration, the database is the active collection source; use **Import ManaBox CSV** in the app for bulk updates, new sets, and deck scans. Replacing the mounted CSV alone will not overwrite the database. Keep the CSV unchanged until migration parity has been verified and a backup exists.
 
 ## Network boundary
 

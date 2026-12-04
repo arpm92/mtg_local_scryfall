@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 from enrich_mtg_collection import card_field, iter_oracle_cards, read_csv
 from collection_allocation import annotate_card_availability, summarize_allocations
 from collection_import import CollectionImportStore, prepare_upload
+from collection_database import CollectionDatabase, backup_legacy_files
 from forge_simulation import ForgeSimulationService, SimulationBusyError
 
 
@@ -394,6 +395,34 @@ def materialize_imported_collection(source_csv, extra_rows, output_dir):
     return target
 
 
+def materialize_collection_rows(collection_rows, output_dir):
+    """Write database rows to a temporary CSV for existing card indexing code."""
+    rows = list(collection_rows or [])
+    fields = []
+    for row in rows:
+        for field in row:
+            if field not in fields:
+                fields.append(field)
+    if not fields:
+        raise ValueError("The saved collection database contains no rows.")
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    target = output_dir / ".collection_from_database.csv"
+    fd, temp_name = tempfile.mkstemp(prefix=".collection_from_database.", suffix=".tmp", dir=str(output_dir))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(rows)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_name, target)
+    finally:
+        if os.path.exists(temp_name):
+            os.remove(temp_name)
+    return target
+
+
 def card_images(card):
     image_uris = card.get("image_uris") or {}
     front = image_uris.get("normal") or image_uris.get("large")
@@ -635,7 +664,8 @@ def archive_saved_deck(format_name, deck_name, outputs_root=ROOT / "outputs"):
 
 
 def make_handler(payload, architect=None, engine_cards=None, auth_username="", auth_password="", chat=None,
-                 import_store=None, collection_csv=None, bulk_path=None, cache_dir=DEFAULT_CACHE):
+                 import_store=None, collection_csv=None, bulk_path=None, cache_dir=DEFAULT_CACHE,
+                 collection_database=None):
     import_store = import_store or CollectionImportStore(ROOT / "outputs" / "collection_imports.json")
     collection_csv = Path(collection_csv or DEFAULT_COLLECTION)
     bulk_path = Path(bulk_path) if bulk_path else choose_bulk_file(cache_dir)
@@ -656,8 +686,11 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
 
     class CollectionHandler(BaseHTTPRequestHandler):
         def refresh_collection(self):
-            runtime_csv = materialize_imported_collection(
-                collection_csv, import_store.imported_rows(), ROOT / "outputs"
+            runtime_csv = (
+                materialize_collection_rows(collection_database.collection_rows(), ROOT / "outputs")
+                if collection_database else materialize_imported_collection(
+                    collection_csv, import_store.imported_rows(), ROOT / "outputs"
+                )
             )
             current_payload = load_collection(runtime_csv, cache_dir)
             current_payload["source"] = collection_csv.name
@@ -707,21 +740,23 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
             self.wfile.write(body)
 
         def saved_decks(self):
-            result = []
-            for format_name in ("commander", "pauper", "standard", "legacy"):
-                directory = ROOT / "outputs" / format_name
-                if not directory.is_dir():
-                    continue
-                for path in sorted(directory.glob("*.json")):
-                    if path.name.endswith("simulation.json") or path.name == "collection-analysis.json":
+            result = collection_database.decks() if collection_database else []
+            if not collection_database:
+                for format_name in ("commander", "pauper", "standard", "legacy"):
+                    directory = ROOT / "outputs" / format_name
+                    if not directory.is_dir():
                         continue
-                    try:
-                        deck = json.loads(path.read_text(encoding="utf-8"))
-                        if all(key in deck for key in ("name", "format", "main")):
-                            result.append(deck)
-                    except (OSError, ValueError):
-                        continue
-            result.extend(import_store.scanned_decks())
+                    for path in sorted(directory.glob("*.json")):
+                        if path.name.endswith("simulation.json") or path.name == "collection-analysis.json":
+                            continue
+                        try:
+                            deck = json.loads(path.read_text(encoding="utf-8"))
+                            if all(key in deck for key in ("name", "format", "main")):
+                                result.append(deck)
+                        except (OSError, ValueError):
+                            continue
+            scanned = import_store.get_scanned_decks() if hasattr(import_store, "get_scanned_decks") else import_store.scanned_decks()
+            result.extend(scanned)
             catalog_changed = set(attach_scryfall_catalogs(
                 result, state.get("engine_cards", []), bulk_path
             ))
@@ -732,8 +767,16 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                         deck, state.get("engine_cards", []), result, architect
                     )
                     if architect:
-                        architect.save_bundle(deck, state.get("engine_cards", []), ROOT / "outputs")
+                        files = architect.save_bundle(deck, state.get("engine_cards", []), ROOT / "outputs")
+                        if collection_database:
+                            collection_database.save_deck(deck, files.get("json", ""))
             return result
+
+        def save_deck_bundle(self, deck):
+            files = architect.save_bundle(deck, state.get("engine_cards", []), ROOT / "outputs")
+            if collection_database:
+                collection_database.save_deck(deck, files.get("json", ""))
+            return files
 
         def do_GET(self):
             path = urlparse(self.path).path
@@ -745,6 +788,10 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                 return
             if path == "/healthz":
                 self.send_json(200, {"ok": True})
+                return
+            if path == "/api/import/latest":
+                latest = import_store.latest_import() if hasattr(import_store, "latest_import") else None
+                self.send_json(200, {"import": latest})
                 return
             if path == "/api/collection":
                 current = dict(state["payload"])
@@ -843,7 +890,7 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
             if not self.authorized():
                 return
             if path not in ("/api/decks", "/api/decks/validate", "/api/decks/analysis",
-                            "/api/chat", "/api/import", "/api/simulations"):
+                            "/api/chat", "/api/import", "/api/import/undo", "/api/simulations"):
                 self.send_error(404, "Not found")
                 return
             try:
@@ -851,10 +898,22 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                 limits = {"/api/chat": 200_000, "/api/decks": 2_000_000,
                           "/api/decks/validate": 2_000_000,
                           "/api/decks/analysis": 2_000_000,
-                          "/api/import": 20_000_000, "/api/simulations": 100_000}
+                          "/api/import": 20_000_000, "/api/import/undo": 10_000,
+                          "/api/simulations": 100_000}
                 if length <= 0 or length > limits[path]:
                     raise ValueError("Invalid request size.")
                 submitted = json.loads(self.rfile.read(length).decode("utf-8"))
+                if path == "/api/import/undo":
+                    if not collection_database:
+                        self.send_json(503, {"error": "Undo is available after collection database migration."})
+                        return
+                    result = collection_database.undo_latest_import()
+                    self.refresh_collection()
+                    self.send_json(200, {
+                        "mode": result["mode"], "addedCopies": result["added_copies"],
+                        "message": "The latest import was reversed. Original collection rows were retained.",
+                    })
+                    return
                 if path == "/api/decks/validate":
                     if not architect:
                         self.send_json(503, {"error": "Deck architect is not configured."})
@@ -893,7 +952,7 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                     parent = submitted.get("parent")
                     if isinstance(parent, str) and parent.strip():
                         deck["parent"] = parent.strip()[:100]
-                    files = architect.save_bundle(deck, state.get("engine_cards", []), ROOT / "outputs")
+                    files = self.save_deck_bundle(deck)
                     self.send_json(200, {"deck": deck, "files": files})
                     return
                 if path == "/api/simulations":
@@ -966,8 +1025,11 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                         })
                         return
                     base_rows = []
-                    if prepared["mode"] == "bulk" and collection_csv:
-                        _, base_rows, _, _ = read_csv(collection_csv)
+                    if prepared["mode"] == "bulk":
+                        if collection_database:
+                            base_rows = collection_database.base_rows()
+                        elif collection_csv:
+                            base_rows = read_csv(collection_csv)[1]
                     result = import_store.add(prepared, existing_rows=base_rows)
                     if result["added"]:
                         self.refresh_collection()
@@ -1055,7 +1117,7 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                         deck["colors"] = [color for color in "WUBRG" if color in identity]
                     deck["report"] = architect.deck_report(deck, state["engine_cards"])
                 source_scanned_name = deck.pop("source_scanned_name", "")
-                files = architect.save_bundle(deck, state["engine_cards"], ROOT / "outputs")
+                files = self.save_deck_bundle(deck)
                 if source_scanned_name:
                     import_store.remove_scanned_deck(source_scanned_name)
                 self.send_json(201, {"deck": deck, "validation": validation, "files": files})
@@ -1082,8 +1144,12 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                     raise ValueError("Invalid request size.")
                 submitted = json.loads(self.rfile.read(length).decode("utf-8"))
                 format_name = str(submitted.get("format") or "").lower()
-                result = (import_store.remove_scanned_deck(str(submitted.get("name") or ""))
-                          if format_name == "scanned" else archive_saved_deck(format_name, str(submitted.get("name") or "")))
+                if format_name == "scanned":
+                    result = import_store.remove_scanned_deck(str(submitted.get("name") or ""))
+                else:
+                    result = archive_saved_deck(format_name, str(submitted.get("name") or ""))
+                    if collection_database:
+                        collection_database.delete_deck(format_name, str(submitted.get("name") or ""))
                 self.send_json(200, result)
             except LookupError as error:
                 self.send_json(404, {"error": str(error)})
@@ -1103,14 +1169,26 @@ def main():
     parser.add_argument("--port", type=int, default=8000, help="Listening port (default: 8000)")
     args = parser.parse_args()
     try:
-        csv_path = choose_collection(args.csv)
-        import_store = CollectionImportStore(ROOT / "outputs" / "collection_imports.json")
+        database = CollectionDatabase(os.environ.get(
+            "MTG_DATABASE_PATH", str(ROOT / "outputs" / "mtg_collection.sqlite3")
+        ))
+        try:
+            csv_path = choose_collection(args.csv)
+        except ValueError:
+            if args.csv or not database.path.is_file():
+                raise
+            csv_path = None
+        ledger_path = ROOT / "outputs" / "collection_imports.json"
+        base_rows = read_csv(csv_path)[1] if csv_path else None
+        if not database.path.exists():
+            backup_legacy_files(ROOT / "outputs", ledger_path, ROOT / "outputs", csv_path)
+        database.initialize(base_rows=base_rows, import_ledger_path=ledger_path,
+                            decks_root=ROOT / "outputs")
+        import_store = database
         bulk_path = choose_bulk_file(DEFAULT_CACHE)
-        runtime_csv = materialize_imported_collection(
-            csv_path, import_store.imported_rows(), ROOT / "outputs"
-        )
+        runtime_csv = materialize_collection_rows(database.collection_rows(), ROOT / "outputs")
         payload = load_collection(runtime_csv)
-        payload["source"] = csv_path.name
+        payload["source"] = csv_path.name if csv_path else database.path.name
         architect = load_architect()
         engine_cards = architect.load_collection(runtime_csv, bulk_path)
         from codex_chat import CodexChat
@@ -1120,10 +1198,11 @@ def main():
         server = ThreadingHTTPServer((args.host, args.port), make_handler(
             payload, architect, engine_cards, username, password, chat,
             import_store=import_store, collection_csv=csv_path, bulk_path=bulk_path,
+            collection_database=database,
         ))
         print("Loaded {:,} cards from {:,} rows / {:,} copies in {}".format(
             payload["summary"]["cards"], payload["summary"]["rows"],
-            payload["summary"]["copies"], csv_path.name
+            payload["summary"]["copies"], payload["source"]
         ))
         print("Open http://{}:{}/ in your browser (Ctrl+C to stop)".format(args.host, args.port))
         server.serve_forever()

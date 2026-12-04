@@ -1,0 +1,159 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from collection_database import CollectionDatabase, backup_legacy_files
+
+
+class CollectionDatabaseTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.root = Path(self.tempdir.name)
+        self.db_path = self.root / "mtg_collection.sqlite3"
+
+    def tearDown(self):
+        self.tempdir.cleanup()
+
+    def test_initializes_sqlite_and_preserves_base_rows_and_imported_rows(self):
+        base = [{"Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a",
+                 "Scryfall ID": "printing-a", "Set code": "TST"}]
+        database = CollectionDatabase(self.db_path)
+        database.initialize(base_rows=base)
+
+        rows = database.collection_rows()
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["Name"], "Abrade")
+        self.assertEqual(rows[0]["Quantity"], "2")
+        self.assertEqual(database.stats(), {"rows": 1, "cards": 1, "copies": 2})
+
+    def test_migrates_import_ledger_and_saved_decks_once(self):
+        imports_path = self.root / "collection_imports.json"
+        imports_path.write_text(json.dumps({"version": 1, "imports": [{
+            "key": "legacy-key", "mode": "new_set", "sha256": "abc",
+            "summary": {"rows": 1, "copies": 3, "matched_rows": 1, "unmatched_rows": 0},
+            "rows": [{"Name": "Island", "Quantity": "3", "Scryfall Oracle ID": "oracle-i"}],
+            "added_copies": 3, "already_present_copies": 0, "previously_added_copies": 0,
+            "deck": None,
+        }]}), encoding="utf-8")
+        deck_dir = self.root / "outputs" / "legacy"
+        deck_dir.mkdir(parents=True)
+        deck = {"name": "Test deck stored under the wrong folder", "format": "commander", "main": {"Island": 4},
+                "sideboard": {}, "commanders": {}}
+        (deck_dir / "test-pauper.json").write_text(json.dumps(deck), encoding="utf-8")
+        database = CollectionDatabase(self.db_path)
+        database.initialize(import_ledger_path=imports_path, decks_root=self.root / "outputs")
+        database.initialize(import_ledger_path=imports_path, decks_root=self.root / "outputs")
+
+        self.assertEqual(database.collection_rows()[0]["Quantity"], "3")
+        self.assertEqual(database.decks(), [deck])
+        self.assertEqual(database.stats(), {"rows": 1, "cards": 1, "copies": 3})
+
+    def test_import_add_is_idempotent_and_undo_preserves_base_copies(self):
+        base = [{"Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a",
+                 "Scryfall ID": "printing-a"}]
+        database = CollectionDatabase(self.db_path)
+        database.initialize(base_rows=base)
+        prepared = {
+            "mode": "new_set", "deck_name": "", "sha256": "new-set-hash",
+            "summary": {"rows": 1, "copies": 3, "matched_rows": 1, "unmatched_rows": 0},
+            "rows": [{"Name": "Abrade", "Quantity": "3", "Scryfall Oracle ID": "oracle-a",
+                      "Scryfall ID": "printing-b"}],
+            "deck": None,
+        }
+
+        result = database.add(prepared, existing_rows=base)
+
+        self.assertTrue(result["added"])
+        self.assertFalse(database.add(prepared, existing_rows=base)["added"])
+        self.assertEqual(database.stats()["copies"], 5)
+        reversed_batch = database.undo_latest_import()
+        self.assertEqual(reversed_batch["added_copies"], 3)
+        self.assertEqual(database.stats()["copies"], 2)
+        self.assertEqual(database.collection_rows()[0]["Quantity"], "2")
+
+    def test_bulk_update_keeps_existing_delta_semantics(self):
+        base = [{"Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a",
+                 "Scryfall ID": "printing-a"}]
+        database = CollectionDatabase(self.db_path)
+        database.initialize(base_rows=base)
+        prepared = {
+            "mode": "bulk", "deck_name": "", "sha256": "bulk-hash",
+            "summary": {"rows": 1, "copies": 5, "matched_rows": 1, "unmatched_rows": 0},
+            "rows": [{"Name": "Abrade", "Quantity": "5", "Scryfall Oracle ID": "oracle-a",
+                      "Scryfall ID": "printing-a"}],
+            "deck": None,
+        }
+
+        result = database.add(prepared, existing_rows=base)
+
+        self.assertEqual(result["added_copies"], 3)
+        self.assertEqual(result["already_present_copies"], 2)
+        self.assertEqual(database.stats()["copies"], 5)
+
+    def test_decks_are_stored_and_removed_by_format_and_name(self):
+        database = CollectionDatabase(self.db_path)
+        database.initialize()
+        deck = {"name": "Green Machine", "format": "commander", "main": {"Forest": 99},
+                "commanders": {"Test Commander": 1}}
+
+        database.save_deck(deck)
+
+        self.assertEqual(database.decks(), [deck])
+        self.assertTrue(database.delete_deck("commander", "Green Machine"))
+        self.assertEqual(database.decks(), [])
+
+    def test_rows_and_decks_survive_reopening_the_database(self):
+        database = CollectionDatabase(self.db_path)
+        database.initialize(base_rows=[{"Name": "Forest", "Quantity": "4"}])
+        deck = {"name": "Green Machine", "format": "commander", "main": {"Forest": 99}}
+        database.save_deck(deck)
+
+        reopened = CollectionDatabase(self.db_path)
+        reopened.initialize()
+
+        self.assertEqual(reopened.stats()["copies"], 4)
+        self.assertEqual(reopened.decks(), [deck])
+
+    def test_undo_is_blocked_when_saved_decks_need_the_imported_copies(self):
+        database = CollectionDatabase(self.db_path)
+        base = [{"Name": "Abrade", "Quantity": "1", "Scryfall Oracle ID": "oracle-a"}]
+        database.initialize(base_rows=base)
+        database.add({
+            "mode": "new_set", "deck_name": "", "sha256": "reserved-import",
+            "summary": {"rows": 1, "copies": 2},
+            "rows": [{"Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a"}],
+            "deck": None,
+        }, existing_rows=base)
+        database.save_deck({"name": "Three Abrades", "format": "pauper",
+                             "main": {"Abrade": 3}, "sideboard": {}, "commanders": {}})
+
+        with self.assertRaisesRegex(ValueError, "saved deck needs the copies"):
+            database.undo_latest_import()
+
+        self.assertEqual(database.stats()["copies"], 3)
+
+    def test_pre_migration_backup_copies_sources_without_modifying_them(self):
+        outputs = self.root / "outputs"
+        deck_dir = outputs / "pauper"
+        deck_dir.mkdir(parents=True)
+        csv_path = self.root / "collection.csv"
+        csv_path.write_text("Name,Quantity\nIsland,2\n", encoding="utf-8")
+        ledger_path = outputs / "collection_imports.json"
+        ledger_path.write_text('{"version":1,"imports":[]}', encoding="utf-8")
+        deck_path = deck_dir / "test.json"
+        deck_path.write_text('{"name":"test"}', encoding="utf-8")
+
+        backup = backup_legacy_files(outputs, ledger_path, outputs, csv_path)
+
+        self.assertEqual((backup / "collection" / csv_path.name).read_text(encoding="utf-8"),
+                         csv_path.read_text(encoding="utf-8"))
+        self.assertEqual((backup / "collection_imports.json").read_text(encoding="utf-8"),
+                         ledger_path.read_text(encoding="utf-8"))
+        self.assertEqual((backup / "pauper" / deck_path.name).read_text(encoding="utf-8"),
+                         deck_path.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

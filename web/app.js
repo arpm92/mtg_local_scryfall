@@ -176,6 +176,21 @@ $('#card-dialog').addEventListener('click', event => { if (event.target === $('#
 document.addEventListener('keydown', event => { if (event.key === '/' && document.activeElement !== search) { event.preventDefault(); search.focus(); } });
 
 const importDialog = $('#import-dialog');
+const undoLastImport = $('#undo-last-import');
+async function refreshUndoImportButton() {
+  try {
+    const response = await fetch('/api/import/latest', {cache: 'no-store'});
+    const result = await response.json();
+    const latest = result.import;
+    undoLastImport.hidden = !latest;
+    if (latest) {
+      const count = Number(latest.added_copies || 0);
+      undoLastImport.textContent = `Undo latest import · ${count} ${count === 1 ? 'copy' : 'copies'}`;
+    }
+  } catch (_) {
+    undoLastImport.hidden = true;
+  }
+}
 function setImportMode() {
   const mode = $('#import-mode').value;
   $('#import-deck-name-wrap').hidden = mode !== 'deck';
@@ -185,10 +200,32 @@ function setImportMode() {
       ? 'Adds the scanned cards to your collection and reserves those quantities for this deck.'
       : 'Use a complete ManaBox export to update quantities. Existing copies are not added twice; increases and new cards are added.';
 }
-$('#open-import').addEventListener('click', () => { setImportMode(); $('#import-status').textContent = ''; $('#import-unmatched').innerHTML = ''; importDialog.showModal(); });
+$('#open-import').addEventListener('click', () => { setImportMode(); $('#import-status').textContent = ''; $('#import-unmatched').innerHTML = ''; importDialog.showModal(); refreshUndoImportButton(); });
 $('#close-import').addEventListener('click', () => importDialog.close());
 $('#cancel-import').addEventListener('click', () => importDialog.close());
 $('#import-mode').addEventListener('change', setImportMode);
+undoLastImport.addEventListener('click', async () => {
+  if (!window.confirm('Undo the most recent collection import? Copies reserved by saved decks cannot be removed.')) return;
+  undoLastImport.disabled = true;
+  const status = $('#import-status');
+  status.textContent = 'Reversing the latest import…';
+  try {
+    const response = await fetch('/api/import/undo', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'The import could not be undone.');
+    status.textContent = `${result.message} Removed ${result.addedCopies} ${result.addedCopies === 1 ? 'copy' : 'copies'}.`;
+    await reloadCollection();
+    state.savedDecks = await fetch('/api/decks', {cache: 'no-store'}).then(r => r.json());
+    renderSavedDecks(); renderDeckBuilder();
+    await refreshUndoImportButton();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    undoLastImport.disabled = false;
+  }
+});
 async function fileAsBase64(file) {
   const bytes = new Uint8Array(await file.arrayBuffer()); let binary = '';
   for (let offset = 0; offset < bytes.length; offset += 0x8000) {
@@ -236,6 +273,7 @@ $('#import-form').addEventListener('submit', async event => {
       state.savedDecks = await fetch('/api/decks', {cache: 'no-store'}).then(r => r.json());
       renderSavedDecks(); renderDeckBuilder();
     }
+    await refreshUndoImportButton();
   } catch (error) {
     status.textContent = `Import failed: ${error.message}`;
   } finally {

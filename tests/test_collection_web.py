@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 from unittest.mock import patch
 
 import collection_web as web
+from collection_database import CollectionDatabase
 from codex_chat import CodexChat
 
 
@@ -26,6 +27,14 @@ class CollectionWebTests(unittest.TestCase):
         app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
 
         self.assertIn("$('#card-dialog .dialog-close').addEventListener('click'", app_script)
+
+    def test_import_dialog_exposes_latest_import_undo(self):
+        index = (Path(web.ROOT) / "web" / "index.html").read_text(encoding="utf-8")
+        app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn('id="undo-last-import"', index)
+        self.assertIn("/api/import/latest", app_script)
+        self.assertIn("/api/import/undo", app_script)
 
     def test_deck_primer_displays_synergy_engine_details(self):
         app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
@@ -1104,6 +1113,68 @@ class CollectionWebTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 thread.join(timeout=2)
+
+
+    def test_sqlite_backed_import_is_visible_after_store_reopen(self):
+        csv_path = self.root / "collection.csv"
+        csv_path.write_text(
+            "Name,Oracle Name,Quantity,Scryfall Oracle ID,Scryfall ID\n"
+            "Test Card,Test Card,1,oracle-test,printing-test\n",
+            encoding="utf-8-sig",
+        )
+        cache = self.root / "cache"
+        cache.mkdir()
+        bulk = cache / "oracle_cards.json"
+        bulk.write_text(json.dumps([{
+            "name": "Test Card", "oracle_id": "oracle-test", "id": "printing-test",
+            "mana_cost": "{U}", "cmc": 1, "colors": ["U"], "color_identity": ["U"],
+            "type_line": "Creature — Test", "oracle_text": "A test card.",
+            "legalities": {"commander": "legal"},
+        }]), encoding="utf-8")
+        database_path = self.root / "outputs" / "mtg_collection.sqlite3"
+        database = CollectionDatabase(database_path)
+        database.initialize(base_rows=web.read_csv(csv_path)[1])
+        runtime_csv = web.materialize_collection_rows(database.collection_rows(), self.root / "outputs")
+        payload = web.load_collection(runtime_csv, cache)
+
+        with patch.object(web, "ROOT", self.root):
+            server = ThreadingHTTPServer(("127.0.0.1", 0), web.make_handler(
+                payload, import_store=database, collection_database=database,
+                collection_csv=csv_path, bulk_path=bulk, cache_dir=cache,
+            ))
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                request = Request(
+                    "http://127.0.0.1:{}/api/import".format(server.server_port),
+                    data=json.dumps({
+                        "mode": "new_set", "deckName": "",
+                        "csvBase64": base64.b64encode(b"Name,Quantity\nTest Card,2\n").decode("ascii"),
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urlopen(request) as response:
+                    self.assertEqual(json.loads(response.read())["addedCopies"], 2)
+                with urlopen("http://127.0.0.1:{}/api/collection".format(server.server_port)) as response:
+                    collection = json.loads(response.read())
+                self.assertEqual(collection["summary"]["copies"], 3)
+                undo = Request(
+                    "http://127.0.0.1:{}/api/import/undo".format(server.server_port),
+                    data=b"{}", method="POST", headers={"Content-Type": "application/json"},
+                )
+                with urlopen(undo) as response:
+                    self.assertEqual(json.loads(response.read())["addedCopies"], 2)
+                with urlopen("http://127.0.0.1:{}/api/collection".format(server.server_port)) as response:
+                    collection = json.loads(response.read())
+                self.assertEqual(collection["summary"]["copies"], 1)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
+        reopened = CollectionDatabase(database_path)
+        reopened.initialize()
+        self.assertEqual(reopened.stats()["copies"], 1)
 
 
 if __name__ == "__main__":
