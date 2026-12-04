@@ -976,9 +976,17 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                         "summary": prepared["summary"], "unmatched": prepared["unmatched"],
                         "addedCopies": result.get("added_copies", 0),
                         "alreadyPresentCopies": result.get("already_present_copies", 0),
+                        "previouslyAddedCopies": result.get("previously_added_copies", 0),
                         "deck": prepared.get("deck"),
-                        "message": ("Collection export processed." if prepared["mode"] == "bulk"
-                                    else "Deck scan imported and card copies reserved."),
+                        "message": (
+                            "New set copies added."
+                            if prepared["mode"] == "new_set" and not result.get("previously_added_copies")
+                            else "New set added; copies from its earlier bulk update were not duplicated."
+                            if prepared["mode"] == "new_set"
+                            else "Collection export processed."
+                            if prepared["mode"] == "bulk"
+                            else "Deck scan imported and card copies reserved."
+                        ),
                     })
                     return
                 if path == "/api/chat":

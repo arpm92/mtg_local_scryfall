@@ -176,7 +176,15 @@ $('#card-dialog').addEventListener('click', event => { if (event.target === $('#
 document.addEventListener('keydown', event => { if (event.key === '/' && document.activeElement !== search) { event.preventDefault(); search.focus(); } });
 
 const importDialog = $('#import-dialog');
-function setImportMode() { $('#import-deck-name-wrap').hidden = $('#import-mode').value !== 'deck'; }
+function setImportMode() {
+  const mode = $('#import-mode').value;
+  $('#import-deck-name-wrap').hidden = mode !== 'deck';
+  $('#import-mode-help').textContent = mode === 'new_set'
+    ? 'Adds every copy in this file, including cards you already own. Choose this only for newly acquired cards; uploading the exact same file again will not add it twice.'
+    : mode === 'deck'
+      ? 'Adds the scanned cards to your collection and reserves those quantities for this deck.'
+      : 'Use a complete ManaBox export to update quantities. Existing copies are not added twice; increases and new cards are added.';
+}
 $('#open-import').addEventListener('click', () => { setImportMode(); $('#import-status').textContent = ''; $('#import-unmatched').innerHTML = ''; importDialog.showModal(); });
 $('#close-import').addEventListener('click', () => importDialog.close());
 $('#cancel-import').addEventListener('click', () => importDialog.close());
@@ -214,7 +222,13 @@ $('#import-form').addEventListener('submit', async event => {
       ? (result.added
         ? `Collection updated: ${result.addedCopies} new copies added; ${result.alreadyPresentCopies} were already counted.`
         : 'This exact export was already processed; it added no copies.')
-      : (result.added ? result.message : 'This exact deck scan was already imported.');
+      : result.mode === 'new_set'
+        ? (result.added
+          ? result.previouslyAddedCopies
+            ? `New set added ${result.addedCopies} previously skipped copies; ${result.previouslyAddedCopies} copies from this file were already added by its bulk update.`
+            : `New set added ${result.addedCopies} copies.`
+          : 'This exact new-set file was already processed; it added no copies.')
+        : (result.added ? result.message : 'This exact deck scan was already imported.');
     status.textContent = `${outcome} ${summary.rows} rows analyzed · ${summary.matched_rows} matched · ${summary.unmatched_rows} unmatched · ${summary.copies} copies in file.`;
     if (result.unmatched?.length) $('#import-unmatched').innerHTML = `<h3>Unmatched cards</h3><ul>${result.unmatched.map(item => `<li><b>${escapeHtml(item['Card Name'])}</b> — ${escapeHtml(item.Reason)}</li>`).join('')}</ul>`;
     if (result.added) {

@@ -120,6 +120,25 @@ def _bulk_snapshot_delta(uploaded_rows, existing_rows):
     return deltas, added_copies, max(0, uploaded_copies - added_copies)
 
 
+def _copies_not_imported_yet(uploaded_rows, previously_imported_rows):
+    """Return quantities from this file that an earlier bulk import skipped."""
+    imported = defaultdict(int)
+    for row in previously_imported_rows:
+        imported[(_inventory_key(row), _printing_key(row))] += _quantity(row)
+
+    remaining_rows = []
+    for row in uploaded_rows:
+        key = (_inventory_key(row), _printing_key(row))
+        already_added = min(_quantity(row), imported[key])
+        imported[key] -= already_added
+        remaining = _quantity(row) - already_added
+        if remaining:
+            delta = dict(row)
+            delta["Quantity"] = str(remaining)
+            remaining_rows.append(delta)
+    return remaining_rows
+
+
 def prepare_upload(csv_bytes, bulk_path, mode="bulk", deck_name=None, indexes=None):
     """Parse and enrich a ManaBox CSV upload using the local Oracle bulk file.
 
@@ -127,8 +146,8 @@ def prepare_upload(csv_bytes, bulk_path, mode="bulk", deck_name=None, indexes=No
     summary totals, a content hash, and (for a fully matched deck scan) a
     draft ``format: scanned`` deck. This function never writes the source.
     """
-    if mode not in ("bulk", "deck"):
-        raise ValueError("Choose either a bulk collection scan or a deck scan.")
+    if mode not in ("bulk", "new_set", "deck"):
+        raise ValueError("Choose a bulk update, new-set addition, or deck scan.")
     if not isinstance(csv_bytes, (bytes, bytearray)) or not csv_bytes:
         raise ValueError("The uploaded ManaBox CSV is empty.")
     deck_name = str(deck_name or "").strip()
@@ -255,7 +274,7 @@ class CollectionImportStore:
 
     @staticmethod
     def _key(prepared):
-        if prepared.get("mode") not in ("bulk", "deck") or not prepared.get("sha256"):
+        if prepared.get("mode") not in ("bulk", "new_set", "deck") or not prepared.get("sha256"):
             raise ValueError("Import data is missing its mode or content hash.")
         material = "\0".join((
             prepared["mode"], str(prepared.get("deck_name") or "").casefold(), prepared["sha256"]
@@ -277,6 +296,7 @@ class CollectionImportStore:
                     "added": False, "key": import_key,
                     "added_copies": previous.get("added_copies", 0),
                     "already_present_copies": previous.get("already_present_copies", 0),
+                    "previously_added_copies": previous.get("previously_added_copies", 0),
                 }
             if prepared.get("mode") == "deck":
                 requested_name = str(prepared.get("deck_name") or "").casefold()
@@ -287,6 +307,7 @@ class CollectionImportStore:
                     raise ValueError("A scanned deck with this name already exists.")
             added_copies = sum(_quantity(row) for row in prepared["rows"])
             already_present_copies = 0
+            previously_added_copies = 0
             rows_to_store = prepared["rows"]
             if prepared.get("mode") == "bulk":
                 current_rows = list(existing_rows or [])
@@ -296,6 +317,17 @@ class CollectionImportStore:
                 rows_to_store, added_copies, already_present_copies = _bulk_snapshot_delta(
                     prepared["rows"], current_rows
                 )
+            elif prepared.get("mode") == "new_set":
+                previous_bulk = next((
+                    item for item in ledger["imports"]
+                    if item.get("mode") == "bulk" and item.get("sha256") == prepared["sha256"]
+                ), None)
+                if previous_bulk:
+                    previously_added_copies = previous_bulk.get("added_copies", 0)
+                    rows_to_store = _copies_not_imported_yet(
+                        prepared["rows"], previous_bulk.get("rows", [])
+                    )
+                    added_copies = sum(_quantity(row) for row in rows_to_store)
             record = {
                 "key": import_key,
                 "mode": prepared["mode"],
@@ -305,6 +337,7 @@ class CollectionImportStore:
                 "rows": rows_to_store,
                 "added_copies": added_copies,
                 "already_present_copies": already_present_copies,
+                "previously_added_copies": previously_added_copies,
                 "deck": prepared.get("deck"),
             }
             ledger["imports"].append(record)
@@ -313,6 +346,7 @@ class CollectionImportStore:
             "added": True, "key": import_key,
             "added_copies": added_copies,
             "already_present_copies": already_present_copies,
+            "previously_added_copies": previously_added_copies,
         }
 
     def _write(self, ledger):

@@ -1037,6 +1037,7 @@ class CollectionWebTests(unittest.TestCase):
             try:
                 for upload in (
                     {"mode": "bulk", "deckName": "", "csv": b"Name,Quantity,Set code\nTest Card,2,TST\n"},
+                    {"mode": "new_set", "deckName": "", "csv": b"Name,Quantity,Set code\nTest Card,2,NEW\n"},
                     {"mode": "deck", "deckName": "Friday Deck", "csv": b"Name,Quantity,Set code\nTest Card,1,TST\n"},
                 ):
                     body = json.dumps({
@@ -1050,6 +1051,23 @@ class CollectionWebTests(unittest.TestCase):
                             imported = json.loads(response.read())
                             self.assertEqual(imported["addedCopies"], 1)
                             self.assertEqual(imported["alreadyPresentCopies"], 1)
+                        elif upload["mode"] == "new_set":
+                            imported = json.loads(response.read())
+                            self.assertEqual(imported["addedCopies"], 2)
+                            self.assertEqual(imported["alreadyPresentCopies"], 0)
+                            self.assertEqual(imported["mode"], "new_set")
+
+                # Repeating an exact new-set file is idempotent even when its card is owned.
+                body = json.dumps({
+                    "mode": "new_set", "deckName": "",
+                    "csvBase64": base64.b64encode(
+                        b"Name,Quantity,Set code\nTest Card,2,NEW\n"
+                    ).decode("ascii"),
+                }).encode("utf-8")
+                request = Request(base + "/api/import", data=body, headers={"Content-Type": "application/json"})
+                with urlopen(request) as response:
+                    repeated = json.loads(response.read())
+                    self.assertEqual(repeated["added"], False)
 
                 # A changed full export reports the current total, not a delta.
                 body = json.dumps({
@@ -1066,10 +1084,10 @@ class CollectionWebTests(unittest.TestCase):
                 with urlopen(base + "/api/collection") as response:
                     collection = json.loads(response.read())
                 card = collection["cards"][0]
-                self.assertEqual(collection["summary"]["rows"], 3)
-                self.assertEqual(card["quantity"], 3)
+                self.assertEqual(collection["summary"]["rows"], 4)
+                self.assertEqual(card["quantity"], 5)
                 self.assertEqual(card["availability"]["reserved"], 1)
-                self.assertEqual(card["availability"]["available"], 2)
+                self.assertEqual(card["availability"]["available"], 4)
                 with urlopen(base + "/api/decks") as response:
                     self.assertEqual(json.loads(response.read())[0]["format"], "scanned")
 
@@ -1080,8 +1098,8 @@ class CollectionWebTests(unittest.TestCase):
                     self.assertTrue(json.loads(response.read())["removed"])
                 with urlopen(base + "/api/collection") as response:
                     card = json.loads(response.read())["cards"][0]
-                self.assertEqual(card["quantity"], 3, "deleting a scan deck must retain owned cards")
-                self.assertEqual(card["availability"]["available"], 3)
+                self.assertEqual(card["quantity"], 5, "deleting a scan deck must retain owned cards")
+                self.assertEqual(card["availability"]["available"], 5)
             finally:
                 server.shutdown()
                 server.server_close()

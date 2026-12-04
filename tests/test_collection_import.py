@@ -100,6 +100,36 @@ class CollectionImportTests(unittest.TestCase):
         self.assertEqual(added["already_present_copies"], 3)
         self.assertEqual([row["Quantity"] for row in store.imported_rows()], ["1"])
 
+    def test_new_set_upload_adds_all_copies_even_when_the_card_is_already_owned(self):
+        store = CollectionImportStore(self.root / "imports.json")
+        existing = [{"Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a"}]
+        source = b"Name,Quantity\nAbrade,3\n"
+        prepared = prepare_upload(source, self.bulk, mode="new_set")
+
+        added = store.add(prepared, existing_rows=existing)
+
+        self.assertEqual(added["added_copies"], 3)
+        self.assertEqual(added["already_present_copies"], 0)
+        self.assertTrue(added["added"])
+        self.assertFalse(store.add(prepared, existing_rows=existing)["added"])
+        self.assertEqual([row["Quantity"] for row in store.imported_rows()], ["3"])
+
+    def test_new_set_reimport_recovers_copies_skipped_by_prior_bulk_update(self):
+        store = CollectionImportStore(self.root / "imports.json")
+        existing = [{"Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a"}]
+        source = b"Name,Quantity\nAbrade,3\n"
+        bulk_update = prepare_upload(source, self.bulk, mode="bulk")
+        self.assertEqual(store.add(bulk_update, existing_rows=existing)["added_copies"], 1)
+
+        new_set = prepare_upload(source, self.bulk, mode="new_set")
+        recovered = store.add(new_set, existing_rows=existing)
+
+        self.assertEqual(recovered["added_copies"], 2)
+        self.assertEqual(recovered["already_present_copies"], 0)
+        self.assertTrue(recovered["added"])
+        self.assertFalse(store.add(new_set, existing_rows=existing)["added"])
+        self.assertEqual(sum(int(row["Quantity"]) for row in store.imported_rows()), 3)
+
     def test_unknown_and_ambiguous_cards_are_reported_without_creating_partial_deck(self):
         source = b"Name,Quantity\nAbrade,1\nMissing Card,1\n"
         result = prepare_upload(source, self.bulk, mode="deck", deck_name="Incomplete Scan")
