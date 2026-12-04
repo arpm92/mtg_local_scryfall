@@ -41,7 +41,7 @@ Keep the current import behavior during the first migration. Before introducing 
 5. Verify per-printing quantities and aggregate row/card/copy totals, SQLite integrity and foreign keys, idempotent imports, reversible batches, deck reservations, and persistence after container restart.
 6. Deploy with the pre-migration backup and health check. Do not delete legacy files or accept CSV replacement as a database refresh until production parity is verified.
 
-The application code, schema, one-time migration, import undo flow, and regression coverage are implemented. The first server startup is the remaining production migration step; it must be checked against the live collection and saved-deck counts before treating the server database as verified.
+The application code, schema, one-time migration, import undo flow, and regression coverage are implemented and deployed. Portainer reported the MTG container healthy after redeploy. The live app returned 1,186 distinct cards, 2,164 copies, and 33 saved decks after migration; the prior collection counts were preserved. Keep the pre-migration backup and legacy CSV/JSON files until a separate database backup has been confirmed.
 
 ## Acceptance Checks and Decisions
 

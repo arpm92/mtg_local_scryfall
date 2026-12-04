@@ -134,6 +134,25 @@ class CollectionDatabaseTests(unittest.TestCase):
 
         self.assertEqual(database.stats()["copies"], 3)
 
+    def test_failed_import_rolls_back_all_rows_and_batch_metadata(self):
+        database = CollectionDatabase(self.db_path)
+        database.initialize(base_rows=[{"Name": "Island", "Quantity": "1"}])
+        prepared = {
+            "mode": "new_set", "deck_name": "", "sha256": "atomic-failure",
+            "summary": {"rows": 2, "copies": 2},
+            "rows": [
+                {"Name": "Abrade", "Quantity": "1"},
+                {"Name": "Mountain", "Quantity": "0"},
+            ],
+            "deck": None,
+        }
+
+        with self.assertRaisesRegex(ValueError, "positive quantity"):
+            database.add(prepared)
+
+        self.assertEqual(database.stats()["copies"], 1)
+        self.assertIsNone(database.latest_import())
+
     def test_pre_migration_backup_copies_sources_without_modifying_them(self):
         outputs = self.root / "outputs"
         deck_dir = outputs / "pauper"
