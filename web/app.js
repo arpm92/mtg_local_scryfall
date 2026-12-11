@@ -497,14 +497,16 @@ function showFormatLegality(formatKey, formatLabel) {
 }
 function renderDeckBuilder() {
   const format = $('#deck-format').value; const scanned = isScannedSource();
+  const hasCards = ['main', 'sideboard', 'commanders'].some(section => Object.keys(state.deck[section] || {}).length);
+  const currentDeckFingerprint = deckFingerprint(deckPayload());
   $('.deck-workspace').classList.toggle('deck-workspace-scanned', scanned);
   const config = state.formats[format] || {main_size: 0, sideboard_target: 0, commander_min: 0};
   $('#deck-name').readOnly = false; $('#deck-format').disabled = false;
-  $('#save-deck').disabled = !state.validatedDeckFingerprint
-    || state.validatedDeckFingerprint !== deckFingerprint(deckPayload());
-  $('#save-deck').textContent = state.deckValidation && (!state.deckValidation.valid || state.deckValidation.collection_complete === false)
+  const deckIsValidated = state.validatedDeckFingerprint === currentDeckFingerprint;
+  $('#save-deck').disabled = !hasCards;
+  $('#save-deck').textContent = !deckIsValidated ? 'Validate & save'
+    : state.deckValidation && (!state.deckValidation.valid || state.deckValidation.collection_complete === false)
     ? 'Save as draft' : 'Save deck';
-  const hasCards = ['main', 'sideboard', 'commanders'].some(section => Object.keys(state.deck[section] || {}).length);
   $('#export-deck').disabled = !hasCards;
   $('#copy-deck-export').disabled = !hasCards;
   updateUnownedCsvButton();
@@ -836,9 +838,11 @@ async function validateDeck() {
 }
 async function saveDeck() {
   const status = $('#deck-status'); status.className = 'deck-status';
-  const payload = deckPayload();
+  let payload = deckPayload();
   if (!state.validatedDeckFingerprint || state.validatedDeckFingerprint !== deckFingerprint(payload)) {
-    status.classList.add('error'); status.textContent = 'Validate the current deck before saving.'; return;
+    await validateDeck();
+    payload = deckPayload();
+    if (!state.validatedDeckFingerprint || state.validatedDeckFingerprint !== deckFingerprint(payload)) return;
   }
   status.textContent = 'Saving deck...';
   try {
