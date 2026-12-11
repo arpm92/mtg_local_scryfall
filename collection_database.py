@@ -17,10 +17,30 @@ from collection_import import (
 )
 
 
+def _safe_source_file(value):
+    value = str(value or "").strip().replace("\\", "/").rsplit("/", 1)[-1]
+    if len(value) > 255:
+        raise ValueError("Source filename must be 255 characters or fewer.")
+    return value
+
+
+def _source_record(row, source_type, source_name, source_file, storage_location,
+                   quantity, created_at=""):
+    return {
+        "card_key": row["card_key"], "oracle_id": row["oracle_id"] or "",
+        "name": row["name"], "source_type": source_type,
+        "source_name": source_name, "source_file": source_file or "",
+        "storage_location": storage_location or "", "quantity": int(quantity or 0),
+        "set_code": row["set_code"] or "", "collector_number": row["collector_number"] or "",
+        "finish": row["finish"] or "", "language": row["language"] or "",
+        "created_at": created_at or "",
+    }
+
+
 class CollectionDatabase:
     """Store owned collection rows, import history, and decks in SQLite."""
 
-    SCHEMA_VERSION = 1
+    SCHEMA_VERSION = 2
 
     def __init__(self, path):
         self.path = Path(path)
@@ -45,8 +65,10 @@ class CollectionDatabase:
         finally:
             connection.close()
 
-    def initialize(self, base_rows=None, import_ledger_path=None, decks_root=None):
+    def initialize(self, base_rows=None, import_ledger_path=None, decks_root=None,
+                   base_source_file=None, base_storage_location=""):
         """Create the schema and idempotently import legacy CSV/JSON state."""
+        base_source_file = _safe_source_file(base_source_file)
         with self._database() as db:
             current_version = int(db.execute("PRAGMA user_version").fetchone()[0])
             if current_version > self.SCHEMA_VERSION:
@@ -84,6 +106,8 @@ class CollectionDatabase:
                     batch_key TEXT NOT NULL UNIQUE,
                     mode TEXT NOT NULL,
                     deck_name TEXT NOT NULL DEFAULT '',
+                    source_file TEXT NOT NULL DEFAULT '',
+                    storage_location TEXT NOT NULL DEFAULT '',
                     sha256 TEXT NOT NULL,
                     summary_json TEXT NOT NULL,
                     added_copies INTEGER NOT NULL DEFAULT 0,
@@ -131,7 +155,16 @@ class CollectionDatabase:
                     WHERE b.reversed_at IS NULL
                     GROUP BY l.card_key, l.printing_key;
             """)
+            batch_columns = {row["name"] for row in db.execute("PRAGMA table_info(import_batches)")}
+            if "source_file" not in batch_columns:
+                db.execute("ALTER TABLE import_batches ADD COLUMN source_file TEXT NOT NULL DEFAULT ''")
+            if "storage_location" not in batch_columns:
+                db.execute("ALTER TABLE import_batches ADD COLUMN storage_location TEXT NOT NULL DEFAULT ''")
             db.execute("PRAGMA user_version = {}".format(self.SCHEMA_VERSION))
+            if base_source_file and self._meta(db, "base_source_file") is None:
+                self._set_meta(db, "base_source_file", base_source_file)
+            if base_storage_location and self._meta(db, "base_storage_location") is None:
+                self._set_meta(db, "base_storage_location", base_storage_location)
             if self._meta(db, "base_rows_migrated") is None and base_rows is not None:
                 for ordinal, row in enumerate(base_rows):
                     self._insert_card_row(db, None, ordinal, row, base=True)
@@ -257,9 +290,11 @@ class CollectionDatabase:
                                   str(entry.get("sha256") or "")))
             key = hashlib.sha256(material.encode("utf-8")).hexdigest()
         cursor = db.execute("""INSERT OR IGNORE INTO import_batches(batch_key, mode, deck_name,
+            source_file, storage_location,
             sha256, summary_json, added_copies, already_present_copies, previously_added_copies,
-            deck_json, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            deck_json, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (key, str(entry.get("mode") or "new_set"), str(entry.get("deck_name") or ""),
+             str(entry.get("source_file") or ""), str(entry.get("storage_location") or ""),
              str(entry.get("sha256") or "legacy"), json.dumps(entry.get("summary") or {}),
              int(entry.get("added_copies", 0) or 0), int(entry.get("already_present_copies", 0) or 0),
              int(entry.get("previously_added_copies", 0) or 0),
@@ -311,10 +346,16 @@ class CollectionDatabase:
                     previous_added = int(prior["added_copies"])
                     rows_to_store = _copies_not_imported_yet(rows, self._batch_rows(db, prior["id"]))
                     added = sum(_quantity(row) for row in rows_to_store)
-            cursor = db.execute("""INSERT INTO import_batches(batch_key, mode, deck_name, sha256,
+            source_file = _safe_source_file(prepared.get("source_file"))
+            storage_location = str(prepared.get("storage_location") or "").strip()
+            if len(storage_location) > 160:
+                raise ValueError("Storage location must be 160 characters or fewer.")
+            cursor = db.execute("""INSERT INTO import_batches(batch_key, mode, deck_name,
+                source_file, storage_location, sha256,
                 summary_json, added_copies, already_present_copies, previously_added_copies,
-                deck_json, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (key, mode, str(prepared.get("deck_name") or ""), str(prepared["sha256"]),
+                deck_json, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (key, mode, str(prepared.get("deck_name") or ""), source_file, storage_location,
+                 str(prepared["sha256"]),
                  json.dumps(prepared.get("summary") or {}), added, already, previous_added,
                  json.dumps(prepared.get("deck"), ensure_ascii=False) if prepared.get("deck") else None,
                  datetime.now(timezone.utc).isoformat()))
@@ -344,6 +385,43 @@ class CollectionDatabase:
 
     def collection_rows(self):
         return self.base_rows() + self.imported_rows()
+
+    def card_sources(self):
+        """Return per-card ownership sources with their import or storage labels."""
+        sources = []
+        with self._database() as db:
+            base_file = self._meta(db, "base_source_file") or ""
+            base_location = self._meta(db, "base_storage_location") or ""
+            base_query = db.execute("""SELECT c.card_key, c.oracle_id, c.name, p.set_code,
+                    p.collector_number, p.finish, p.language, SUM(r.quantity) AS quantity
+                FROM collection_base_rows r
+                JOIN cards c ON c.card_key=r.card_key
+                JOIN printings p ON p.printing_key=r.printing_key
+                GROUP BY c.card_key, p.printing_key ORDER BY MIN(r.ordinal), MIN(r.row_id)""")
+            for row in base_query:
+                sources.append(_source_record(
+                    row, "collection", base_file or "Original collection",
+                    base_file, base_location, row["quantity"],
+                ))
+            imported_query = db.execute("""SELECT c.card_key, c.oracle_id, c.name, p.set_code,
+                    p.collector_number, p.finish, p.language, SUM(l.quantity) AS quantity,
+                    b.mode, b.deck_name, b.source_file, b.storage_location, b.created_at
+                FROM import_lines l
+                JOIN import_batches b ON b.id=l.batch_id
+                JOIN cards c ON c.card_key=l.card_key
+                JOIN printings p ON p.printing_key=l.printing_key
+                WHERE b.reversed_at IS NULL
+                GROUP BY b.id, c.card_key, p.printing_key ORDER BY b.id, MIN(l.ordinal)""")
+            for row in imported_query:
+                mode = row["mode"]
+                filename = row["source_file"] or ""
+                deck_name = row["deck_name"] or ""
+                source_name = deck_name if mode == "deck" and deck_name else filename or "Earlier import"
+                sources.append(_source_record(
+                    row, mode, source_name, filename, row["storage_location"],
+                    row["quantity"], row["created_at"],
+                ))
+        return sources
 
     @staticmethod
     def scanned_decks(db=None):
@@ -387,12 +465,13 @@ class CollectionDatabase:
     def latest_import(self):
         with self._database() as db:
             row = db.execute("""SELECT batch_key, mode, deck_name, summary_json,
-                added_copies, already_present_copies FROM import_batches
+                source_file, storage_location, added_copies, already_present_copies FROM import_batches
                 WHERE reversed_at IS NULL ORDER BY id DESC LIMIT 1""").fetchone()
             if not row:
                 return None
             return {
                 "key": row["batch_key"], "mode": row["mode"], "deck_name": row["deck_name"],
+                "source_file": row["source_file"], "storage_location": row["storage_location"],
                 "summary": json.loads(row["summary_json"]),
                 "added_copies": row["added_copies"],
                 "already_present_copies": row["already_present_copies"],

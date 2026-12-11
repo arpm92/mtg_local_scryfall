@@ -397,6 +397,11 @@ dialog::backdrop { background: #050608d9; backdrop-filter: blur(4px); }
 .card-availability ul { display: grid; gap: 4px; margin: 9px 0 0; padding: 0; list-style: none; }
 .card-availability li { display: flex; justify-content: space-between; gap: 8px; padding-top: 5px; border-top: 1px solid var(--line); font-size: 12px; }
 .card-availability li b { color: var(--accent-2); white-space: nowrap; }
+.card-sources { margin: 20px 0; padding: 12px; background: #11151a; border: 1px solid var(--line); border-radius: 8px; }
+.card-sources h3 { margin: 0 0 7px; color: var(--accent-2); font-size: 14px; }
+.card-sources ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.card-sources li { display: grid; gap: 3px; padding: 8px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.card-sources li strong { color: var(--text); }
 .availability-warning { color: var(--danger) !important; }
 .import-dialog { width: min(560px, calc(100% - 28px)); }
 .legality-dialog { width: min(760px, calc(100% - 28px)); max-height: calc(100vh - 32px); overflow-y: auto; }

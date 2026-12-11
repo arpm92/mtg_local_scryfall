@@ -36,6 +36,15 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn("/api/import/latest", app_script)
         self.assertIn("/api/import/undo", app_script)
 
+    def test_import_dialog_records_storage_location_and_card_details_show_sources(self):
+        index = (Path(web.ROOT) / "web" / "index.html").read_text(encoding="utf-8")
+        app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn('id="import-storage-location"', index)
+        self.assertIn("sourceFile: file.name", app_script)
+        self.assertIn("storageLocation: $('#import-storage-location').value.trim()", app_script)
+        self.assertIn("Where to find it", app_script)
+
     def test_deck_primer_displays_synergy_engine_details(self):
         app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
 
@@ -130,7 +139,7 @@ class CollectionWebTests(unittest.TestCase):
         self.assertNotIn("deck-validation-errors", app_script)
         self.assertIn(".validation-results-table", stylesheet)
         self.assertIn(".validation-location", stylesheet)
-        self.assertIn("$('#save-deck').disabled = !state.validatedDeckFingerprint", app_script)
+        self.assertIn("$('#save-deck').disabled = !hasCards", app_script)
 
     def test_scanned_decks_can_select_a_format_and_commander_from_the_scan(self):
         index = (Path(web.ROOT) / "web" / "index.html").read_text(encoding="utf-8")
@@ -1149,6 +1158,7 @@ class CollectionWebTests(unittest.TestCase):
                     "http://127.0.0.1:{}/api/import".format(server.server_port),
                     data=json.dumps({
                         "mode": "new_set", "deckName": "",
+                        "sourceFile": "Box 4.csv", "storageLocation": "Green binder, page 6",
                         "csvBase64": base64.b64encode(b"Name,Quantity\nTest Card,2\n").decode("ascii"),
                     }).encode("utf-8"),
                     headers={"Content-Type": "application/json"},
@@ -1158,6 +1168,15 @@ class CollectionWebTests(unittest.TestCase):
                 with urlopen("http://127.0.0.1:{}/api/collection".format(server.server_port)) as response:
                     collection = json.loads(response.read())
                 self.assertEqual(collection["summary"]["copies"], 3)
+                self.assertEqual(collection["cards"][0]["sources"], [{
+                    "sourceType": "collection", "sourceName": "Original collection", "sourceFile": "",
+                    "storageLocation": "", "quantity": 1,
+                    "setCode": "", "collectorNumber": "",
+                }, {
+                    "sourceType": "new_set", "sourceName": "Box 4.csv", "sourceFile": "Box 4.csv",
+                    "storageLocation": "Green binder, page 6", "quantity": 2,
+                    "setCode": "", "collectorNumber": "",
+                }])
                 undo = Request(
                     "http://127.0.0.1:{}/api/import/undo".format(server.server_port),
                     data=b"{}", method="POST", headers={"Content-Type": "application/json"},

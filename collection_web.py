@@ -700,6 +700,49 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
             if simulation_service:
                 simulation_service.cards = current_engine_cards
 
+        def collection_sources(self, cards):
+            if hasattr(import_store, "card_sources"):
+                sources = import_store.card_sources()
+            else:
+                sources = []
+            if not collection_database:
+                source_file = collection_csv.name if collection_csv else "Original collection"
+                for card in cards:
+                    for printing in card.get("printings", []):
+                        sources.append({
+                            "card_key": "oracle:" + str(card.get("oracleId") or "")
+                            if card.get("oracleId") else "name:" + str(card.get("name") or "").casefold(),
+                            "oracle_id": card.get("oracleId") or "", "name": card.get("name") or "",
+                            "source_type": "collection", "source_name": source_file,
+                            "source_file": source_file, "storage_location": "",
+                            "quantity": int(printing.get("quantity") or 0),
+                            "set_code": printing.get("setCode") or "",
+                            "collector_number": printing.get("collectorNumber") or "",
+                            "finish": printing.get("foil") or "", "language": printing.get("language") or "",
+                        })
+            by_card = {}
+            for source in sources:
+                card_key = source.get("card_key") or (
+                    "oracle:" + str(source.get("oracle_id") or "").casefold()
+                    if source.get("oracle_id") else "name:" + str(source.get("name") or "").strip().casefold()
+                )
+                public = {
+                    "sourceType": source.get("source_type", "import"),
+                    "sourceName": source.get("source_name") or "Earlier import",
+                    "sourceFile": source.get("source_file") or "",
+                    "storageLocation": source.get("storage_location") or "",
+                    "quantity": int(source.get("quantity") or 0),
+                    "setCode": source.get("set_code") or "",
+                    "collectorNumber": source.get("collector_number") or "",
+                }
+                by_card.setdefault(card_key, []).append(public)
+            for card in cards:
+                card_key = "oracle:" + str(card.get("oracleId") or "").casefold() if card.get("oracleId") else (
+                    "name:" + str(card.get("name") or "").strip().casefold()
+                )
+                card["sources"] = by_card.get(card_key, [])
+            return cards
+
         def current_deck_cards(self, exclude_name=None, exclude_format=None, display=False):
             decks = [deck for deck in self.saved_decks() if not (
                 exclude_name and str(deck.get("name") or "").casefold() == str(exclude_name).casefold()
@@ -796,6 +839,7 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
             if path == "/api/collection":
                 current = dict(state["payload"])
                 current["cards"] = annotate_card_availability(current.get("cards", []), self.saved_decks())
+                current["cards"] = self.collection_sources(current["cards"])
                 self.send_json(200, current)
                 return
             if path == "/api/formats":
@@ -1015,9 +1059,17 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                         csv_bytes = base64.b64decode(encoded, validate=True)
                     except (ValueError, base64.binascii.Error) as error:
                         raise ValueError("The uploaded CSV data is invalid.") from error
+                    source_file = str(submitted.get("sourceFile") or "").strip()
+                    storage_location = str(submitted.get("storageLocation") or "").strip()
+                    if len(source_file) > 255:
+                        raise ValueError("Source filename must be 255 characters or fewer.")
+                    if len(storage_location) > 160:
+                        raise ValueError("Storage location must be 160 characters or fewer.")
                     prepared = prepare_upload(
                         csv_bytes, bulk_path, submitted.get("mode"), submitted.get("deckName")
                     )
+                    prepared["source_file"] = source_file
+                    prepared["storage_location"] = storage_location
                     if prepared["mode"] == "deck" and not prepared["can_create_deck"]:
                         self.send_json(422, {
                             "error": "Deck scan was not saved because one or more cards could not be matched.",
@@ -1190,7 +1242,8 @@ def main():
         if not database.path.exists():
             backup_legacy_files(ROOT / "outputs", ledger_path, ROOT / "outputs", csv_path)
         database.initialize(base_rows=base_rows, import_ledger_path=ledger_path,
-                            decks_root=ROOT / "outputs")
+                            decks_root=ROOT / "outputs",
+                            base_source_file=csv_path.name if csv_path else None)
         import_store = database
         bulk_path = choose_bulk_file(DEFAULT_CACHE)
         runtime_csv = materialize_collection_rows(database.collection_rows(), ROOT / "outputs")

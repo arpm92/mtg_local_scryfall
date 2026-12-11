@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -72,6 +73,55 @@ class CollectionDatabaseTests(unittest.TestCase):
         self.assertEqual(reversed_batch["added_copies"], 3)
         self.assertEqual(database.stats()["copies"], 2)
         self.assertEqual(database.collection_rows()[0]["Quantity"], "2")
+
+    def test_card_provenance_tracks_base_file_and_import_location(self):
+        base = [{"Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a",
+                 "Scryfall ID": "printing-a"}]
+        database = CollectionDatabase(self.db_path)
+        database.initialize(base_rows=base, base_source_file="original-box.csv")
+        prepared = {
+            "mode": "deck", "deck_name": "Friday Deck", "sha256": "deck-source",
+            "source_file": "friday-deck.csv", "storage_location": "Deck case 2",
+            "summary": {"rows": 1, "copies": 1},
+            "rows": [{"Name": "Abrade", "Quantity": "1", "Scryfall Oracle ID": "oracle-a",
+                      "Scryfall ID": "printing-a"}],
+            "deck": {"name": "Friday Deck", "format": "scanned", "main": {"Abrade": 1}},
+        }
+
+        database.add(prepared)
+
+        sources = database.card_sources()
+        self.assertEqual(
+            [(item["source_name"], item["source_file"], item["storage_location"], item["quantity"])
+             for item in sources],
+            [("original-box.csv", "original-box.csv", "", 2),
+             ("Friday Deck", "friday-deck.csv", "Deck case 2", 1)],
+        )
+
+    def test_upgrades_existing_database_with_provenance_columns(self):
+        connection = sqlite3.connect(str(self.db_path))
+        connection.executescript("""
+            CREATE TABLE import_batches (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, batch_key TEXT NOT NULL UNIQUE,
+                mode TEXT NOT NULL, deck_name TEXT NOT NULL DEFAULT '', sha256 TEXT NOT NULL,
+                summary_json TEXT NOT NULL, added_copies INTEGER NOT NULL DEFAULT 0,
+                already_present_copies INTEGER NOT NULL DEFAULT 0,
+                previously_added_copies INTEGER NOT NULL DEFAULT 0, deck_json TEXT,
+                deck_removed INTEGER NOT NULL DEFAULT 0, reversed_at TEXT, created_at TEXT NOT NULL
+            );
+            PRAGMA user_version = 1;
+        """)
+        connection.close()
+
+        CollectionDatabase(self.db_path).initialize()
+
+        connection = sqlite3.connect(str(self.db_path))
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(import_batches)")}
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        connection.close()
+        self.assertIn("source_file", columns)
+        self.assertIn("storage_location", columns)
+        self.assertEqual(version, 2)
 
     def test_bulk_update_keeps_existing_delta_semantics(self):
         base = [{"Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a",

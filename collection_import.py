@@ -332,6 +332,8 @@ class CollectionImportStore:
                 "key": import_key,
                 "mode": prepared["mode"],
                 "deck_name": prepared.get("deck_name") or "",
+                "source_file": str(prepared.get("source_file") or "").strip().replace("\\", "/").rsplit("/", 1)[-1],
+                "storage_location": str(prepared.get("storage_location") or "").strip(),
                 "sha256": prepared["sha256"],
                 "summary": prepared.get("summary") or {},
                 "rows": rows_to_store,
@@ -366,6 +368,32 @@ class CollectionImportStore:
     def imported_rows(self):
         with _STORE_LOCK:
             return [row for entry in self._load()["imports"] for row in entry.get("rows", [])]
+
+    def card_sources(self):
+        """Return import provenance records for stores used without SQLite."""
+        sources = []
+        with _STORE_LOCK:
+            entries = self._load()["imports"]
+        for entry in entries:
+            mode = entry.get("mode") or "import"
+            source_file = entry.get("source_file") or ""
+            deck_name = entry.get("deck_name") or ""
+            source_name = deck_name if mode == "deck" and deck_name else source_file or "Earlier import"
+            for row in entry.get("rows", []):
+                name = str(row.get("Oracle Name") or row.get("Name") or "Unknown card").strip()
+                oracle_id = str(row.get("Scryfall Oracle ID") or row.get("Oracle ID") or "").strip()
+                sources.append({
+                    "card_key": "oracle:" + oracle_id.casefold() if oracle_id else "name:" + name.casefold(),
+                    "oracle_id": oracle_id, "name": name, "source_type": mode,
+                    "source_name": source_name, "source_file": source_file,
+                    "storage_location": entry.get("storage_location") or "",
+                    "quantity": _quantity(row),
+                    "set_code": row.get("Set code") or row.get("Set Code") or row.get("Set") or "",
+                    "collector_number": row.get("Collector number") or row.get("Collector Number") or "",
+                    "finish": row.get("Foil") or row.get("Finish") or "",
+                    "language": row.get("Language") or "",
+                })
+        return sources
 
     def scanned_decks(self):
         with _STORE_LOCK:

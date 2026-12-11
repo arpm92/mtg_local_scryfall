@@ -206,6 +206,8 @@
       <label>Import type<select id="import-mode"><option value="bulk">Bulk ManaBox export — update collection</option><option value="new_set">New set — add these copies</option><option value="deck">Deck scan — add copies and reserve them</option></select></label>
       <p id="import-mode-help" class="muted">Use a complete ManaBox export to update quantities. Existing copies are not added twice; increases and new cards are added.</p>
       <label id="import-deck-name-wrap" hidden>Deck name<input id="import-deck-name" maxlength="100" placeholder="e.g. Friday Night Standard"></label>
+      <label>Box / storage location (optional)<input id="import-storage-location" maxlength="160" placeholder="e.g. Green binder · box 4"></label>
+      <p class="muted">This label and the uploaded filename or deck name will appear in each card’s details.</p>
       <label>ManaBox CSV<input id="import-file" type="file" accept=".csv,text/csv" required></label>
       <p id="import-status" class="import-status" role="status"></p>
       <div id="import-unmatched" class="import-unmatched"></div>

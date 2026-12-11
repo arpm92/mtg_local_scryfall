@@ -149,9 +149,15 @@ function openCard(index) {
   const availability = card.availability || {totalOwned: card.quantity, reserved: 0, available: card.quantity, shortage: 0, reservedByDeck: []};
   const reservations = availability.reservedByDeck.map(item => `<li><span>${escapeHtml(item.name)}</span><b>${item.quantity} reserved</b></li>`).join('');
   const availabilityView = `<section class="card-availability"><h3>Copy availability</h3><p><strong>${availability.available}</strong> available · ${availability.reserved} reserved · ${availability.totalOwned} owned</p>${availability.shortage ? `<p class="availability-warning">${availability.shortage} more reserved than owned</p>` : ''}${reservations ? `<ul>${reservations}</ul>` : '<p class="muted">No saved deck reserves this card.</p>'}</section>`;
+  const sourceRows = (card.sources || []).map(source => {
+    const typeLabel = source.sourceType === 'deck' ? 'Deck scan' : source.sourceType === 'collection' ? 'Collection file' : source.sourceType === 'bulk' ? 'Bulk update' : source.sourceType === 'new_set' ? 'New set' : 'Import';
+    const printing = [source.setCode && source.setCode.toUpperCase(), source.collectorNumber && `#${source.collectorNumber}`].filter(Boolean).join(' ');
+    return `<li><strong>${escapeHtml(typeLabel)}: ${escapeHtml(source.sourceName)}</strong><span>${source.quantity} ${source.quantity === 1 ? 'copy' : 'copies'}${printing ? ` · ${escapeHtml(printing)}` : ''}</span>${source.sourceFile && source.sourceFile !== source.sourceName ? `<span>File: ${escapeHtml(source.sourceFile)}</span>` : ''}<span>Box / location: ${escapeHtml(source.storageLocation || 'Not recorded')}</span></li>`;
+  }).join('');
+  const sourceView = `<section class="card-sources"><h3>Where to find it</h3>${sourceRows ? `<ul>${sourceRows}</ul>` : '<p class="muted">No import source details are available for this card.</p>'}</section>`;
   const art = card.imageUrl ? `<img src="${escapeHtml(card.imageUrl)}" alt="${escapeHtml(card.name)}">` : '<div class="dialog-art-placeholder"></div>';
   const rows = card.printings.map(p => `<tr><td>${p.imageUrl ? `<a class="printing-image-link" href="${escapeHtml(p.scryfallUrl || p.imageUrl)}" target="_blank" rel="noopener" title="Open this exact printing"><img class="printing-image" src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(card.name)} ${escapeHtml(p.setCode)} printing" loading="lazy"></a>` : ''}</td><td>${escapeHtml(p.setCode.toUpperCase())} #${escapeHtml(p.collectorNumber)}</td><td>${escapeHtml(p.rarity)}</td><td>${escapeHtml(p.foil || 'normal')}</td><td>${escapeHtml(p.language)}</td><td>&times;${p.quantity}</td></tr>`).join('');
-  $('#dialog-content').innerHTML = `<div class="dialog-layout">${art}<div class="dialog-copy"><h2>${escapeHtml(card.name)}</h2><p class="dialog-meta">${card.printings.length} owned printing${card.printings.length === 1 ? '' : 's'} · ${card.quantity} copies</p>${commanderControl}<p>${escapeHtml(card.manaCost)}</p><p class="dialog-type">${escapeHtml(card.typeLine)}</p><p class="dialog-rules">${escapeHtml(card.oracleText) || '<i>No rules text</i>'}</p><div class="dialog-tags">${tags.map(x => `<span>${escapeHtml(x)}</span>`).join('')}</div>${availabilityView}<h3 class="printing-title">Owned printings</h3><table class="printing-list"><thead><tr><th>Art</th><th>Printing</th><th>Rarity</th><th>Finish</th><th>Lang</th><th>Qty</th></tr></thead><tbody>${rows}</tbody></table>${card.scryfallUrl ? `<p><a class="scryfall-link" href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Open on Scryfall ↗</a></p>` : ''}</div></div>`;
+  $('#dialog-content').innerHTML = `<div class="dialog-layout">${art}<div class="dialog-copy"><h2>${escapeHtml(card.name)}</h2><p class="dialog-meta">${card.printings.length} owned printing${card.printings.length === 1 ? '' : 's'} · ${card.quantity} copies</p>${commanderControl}<p>${escapeHtml(card.manaCost)}</p><p class="dialog-type">${escapeHtml(card.typeLine)}</p><p class="dialog-rules">${escapeHtml(card.oracleText) || '<i>No rules text</i>'}</p><div class="dialog-tags">${tags.map(x => `<span>${escapeHtml(x)}</span>`).join('')}</div>${availabilityView}${sourceView}<h3 class="printing-title">Owned printings</h3><table class="printing-list"><thead><tr><th>Art</th><th>Printing</th><th>Rarity</th><th>Finish</th><th>Lang</th><th>Qty</th></tr></thead><tbody>${rows}</tbody></table>${card.scryfallUrl ? `<p><a class="scryfall-link" href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Open on Scryfall ↗</a></p>` : ''}</div></div>`;
   $('#card-dialog').showModal();
 }
 function openDeckCatalogCard(name) {
@@ -246,7 +252,9 @@ $('#import-form').addEventListener('submit', async event => {
   try {
     const response = await fetch('/api/import', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({mode, deckName, csvBase64: await fileAsBase64(file)})
+      body: JSON.stringify({mode, deckName, sourceFile: file.name,
+        storageLocation: $('#import-storage-location').value.trim(),
+        csvBase64: await fileAsBase64(file)})
     });
     const result = await response.json();
     if (!response.ok) {
