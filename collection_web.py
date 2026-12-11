@@ -1119,7 +1119,14 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                 source_scanned_name = deck.pop("source_scanned_name", "")
                 files = self.save_deck_bundle(deck)
                 if source_scanned_name:
-                    import_store.remove_scanned_deck(source_scanned_name)
+                    try:
+                        import_store.remove_scanned_deck(source_scanned_name)
+                    except LookupError:
+                        # The deck bundle is already durable. A stale browser request can
+                        # retry after the scan was removed, so cleanup must be idempotent.
+                        print("Scanned source {!r} was already absent after saving deck {!r}.".format(
+                            source_scanned_name, deck["name"]
+                        ))
                 self.send_json(201, {"deck": deck, "validation": validation, "files": files})
             except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError) as error:
                 self.send_json(400, {"error": str(error)})

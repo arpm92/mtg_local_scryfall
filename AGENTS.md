@@ -28,6 +28,12 @@ The project requires Python 3.9+ and no third-party packages.
 
 Use explicit `--output` and `--unmatched` paths during development to avoid confusing generated files with fixtures.
 
+## Production Deployment
+
+The live collection app runs on `192.168.50.102:8015`. Update it through Portainer at `http://192.168.50.102:9000`, using the Git-backed **mtg-live** stack. That stack pulls `https://github.com/arpm92/mtg_local_scryfall` from its default branch (`main`); the separate **mtg** stack is externally managed and is not the live deployment target.
+
+After committing the intended application changes and pushing `main`, open **Stacks → mtg-live → Pull and redeploy** in Portainer. Confirm the `mtg-collection` container returns to **healthy**, then check `http://192.168.50.102:8015/healthz` and the app at `http://192.168.50.102:8015/`. Never include unrelated working-tree changes in the deployment commit.
+
 ## Coding Style & Naming Conventions
 
 Follow PEP 8 with four-space indentation. Use `snake_case` for functions and variables, `UPPER_SNAKE_CASE` for module constants, and descriptive names for paths and CSV fields. Keep compatibility with Python 3.9 and prefer the standard library. Preserve the current safety properties: validate inputs before downloading, never overwrite the source CSV, and do not guess ambiguous card matches.
