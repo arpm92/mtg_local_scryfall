@@ -44,8 +44,12 @@ class CollectionDatabaseTests(unittest.TestCase):
         database.initialize(base_rows=[{
             "Name": "Island", "Quantity": "1", "Scryfall Oracle ID": "oracle-island",
         }])
-        with sqlite3.connect(str(self.db_path)) as connection:
+        connection = sqlite3.connect(str(self.db_path))
+        try:
             connection.execute("DELETE FROM metadata WHERE key='base_rows_migrated'")
+            connection.commit()
+        finally:
+            connection.close()
 
         self.assertFalse(database.needs_base_migration())
 
