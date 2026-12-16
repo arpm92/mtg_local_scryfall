@@ -25,12 +25,13 @@ def _safe_source_file(value):
 
 
 def _source_record(row, source_type, source_name, source_file, storage_location,
-                   quantity, created_at=""):
+                   quantity, created_at="", container_type=""):
     return {
         "card_key": row["card_key"], "oracle_id": row["oracle_id"] or "",
         "name": row["name"], "source_type": source_type,
         "source_name": source_name, "source_file": source_file or "",
-        "storage_location": storage_location or "", "quantity": int(quantity or 0),
+        "storage_location": storage_location or "", "container_type": container_type or "",
+        "quantity": int(quantity or 0),
         "set_code": row["set_code"] or "", "collector_number": row["collector_number"] or "",
         "finish": row["finish"] or "", "language": row["language"] or "",
         "created_at": created_at or "",
@@ -40,7 +41,7 @@ def _source_record(row, source_type, source_name, source_file, storage_location,
 class CollectionDatabase:
     """Store owned collection rows, import history, and decks in SQLite."""
 
-    SCHEMA_VERSION = 2
+    SCHEMA_VERSION = 3
 
     def __init__(self, path):
         self.path = Path(path)
@@ -119,6 +120,15 @@ class CollectionDatabase:
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS import_lines (
+                    batch_id INTEGER NOT NULL REFERENCES import_batches(id),
+                    ordinal INTEGER NOT NULL,
+                    card_key TEXT NOT NULL REFERENCES cards(card_key),
+                    printing_key TEXT NOT NULL REFERENCES printings(printing_key),
+                    quantity INTEGER NOT NULL CHECK(quantity > 0),
+                    row_json TEXT NOT NULL,
+                    PRIMARY KEY(batch_id, ordinal)
+                );
+                CREATE TABLE IF NOT EXISTS import_container_rows (
                     batch_id INTEGER NOT NULL REFERENCES import_batches(id),
                     ordinal INTEGER NOT NULL,
                     card_key TEXT NOT NULL REFERENCES cards(card_key),
@@ -362,6 +372,56 @@ class CollectionDatabase:
             batch_id = cursor.lastrowid
             for ordinal, row in enumerate(rows_to_store):
                 self._insert_card_row(db, batch_id, ordinal, row)
+            # A full bulk export is also the latest location snapshot. Store its
+            # rows separately so cards already owned are not counted twice, but
+            # their Mythic Tools container assignments still update.
+            if mode == "bulk" and any(
+                str(row.get("Container Name") or "").strip()
+                for row in rows
+            ):
+                snapshot_totals = defaultdict(int)
+                snapshot_identities = []
+                for row in rows:
+                    if str(row.get("Scryfall Match Status") or "").casefold() == "unmatched":
+                        continue
+                    card_key, printing_key, _, _, _ = self._identities(row)
+                    quantity = _quantity(row)
+                    if quantity > 0:
+                        snapshot_totals[(card_key, printing_key)] += quantity
+                        snapshot_identities.append((row, card_key, printing_key, quantity))
+                allowed_snapshot_keys = set()
+                for key, incoming_quantity in snapshot_totals.items():
+                    current = db.execute("""SELECT COALESCE(SUM(quantity), 0) AS quantity
+                        FROM collection_items WHERE card_key=? AND printing_key=?""", key).fetchone()
+                    # Do not let an incomplete or stale export hide copies that
+                    # remain in the collection but are absent from this file.
+                    if incoming_quantity >= int(current["quantity"] or 0):
+                        allowed_snapshot_keys.add(key)
+                for ordinal, (row, card_key, printing_key, quantity) in enumerate(snapshot_identities):
+                    if (card_key, printing_key) not in allowed_snapshot_keys:
+                        continue
+                    _, _, oracle_id, name, scryfall_id = self._identities(row)
+                    db.execute("""INSERT INTO cards(card_key, oracle_id, name) VALUES(?, ?, ?)
+                        ON CONFLICT(card_key) DO UPDATE SET
+                        oracle_id=COALESCE(excluded.oracle_id, cards.oracle_id), name=excluded.name""",
+                        (card_key, oracle_id or None, name))
+                    finish = str(row.get("Foil") or row.get("Finish") or "").strip().casefold()
+                    language = str(row.get("Language") or "").strip().casefold()
+                    set_code = str(row.get("Set code") or row.get("Set Code") or row.get("Set") or "").strip()
+                    collector = str(row.get("Collector number") or row.get("Collector Number") or "").strip()
+                    db.execute("""INSERT INTO printings(printing_key, card_key, scryfall_id, set_code,
+                        collector_number, finish, language, metadata_json) VALUES(?, ?, ?, ?, ?, ?, ?, '{}')
+                        ON CONFLICT(printing_key) DO UPDATE SET card_key=excluded.card_key,
+                        scryfall_id=COALESCE(excluded.scryfall_id, printings.scryfall_id),
+                        set_code=COALESCE(excluded.set_code, printings.set_code),
+                        collector_number=COALESCE(excluded.collector_number, printings.collector_number),
+                        finish=excluded.finish, language=excluded.language""",
+                        (printing_key, card_key, scryfall_id or None, set_code or None,
+                         collector or None, finish, language))
+                    db.execute("""INSERT INTO import_container_rows(batch_id, ordinal,
+                        card_key, printing_key, quantity, row_json) VALUES(?, ?, ?, ?, ?, ?)""",
+                        (batch_id, ordinal, card_key, printing_key, quantity,
+                         json.dumps(row, ensure_ascii=False)))
         return {"added": True, "key": key, "added_copies": added,
                 "already_present_copies": already, "previously_added_copies": previous_added}
 
@@ -390,37 +450,123 @@ class CollectionDatabase:
         """Return per-card ownership sources with their import or storage labels."""
         sources = []
         with self._database() as db:
+            snapshot = db.execute("""SELECT b.id, b.source_file FROM import_batches b
+                JOIN import_container_rows r ON r.batch_id=b.id
+                WHERE b.mode='bulk' AND b.reversed_at IS NULL
+                ORDER BY b.id DESC LIMIT 1""").fetchone()
+            snapshot_id = int(snapshot["id"]) if snapshot else 0
+            snapshot_printings = set()
+            snapshot_print_ids = set()
+            if snapshot:
+                snapshot_printings = {
+                    (row["card_key"], row["printing_key"])
+                    for row in db.execute("""SELECT DISTINCT card_key, printing_key
+                        FROM import_container_rows WHERE batch_id=?""", (snapshot_id,))
+                }
+                snapshot_print_ids = {
+                    (row["card_key"], row["scryfall_id"])
+                    for row in db.execute("""SELECT DISTINCT r.card_key, p.scryfall_id
+                        FROM import_container_rows r JOIN printings p ON p.printing_key=r.printing_key
+                        WHERE r.batch_id=? AND p.scryfall_id IS NOT NULL""", (snapshot_id,))
+                }
             base_file = self._meta(db, "base_source_file") or ""
             base_location = self._meta(db, "base_storage_location") or ""
-            base_query = db.execute("""SELECT c.card_key, c.oracle_id, c.name, p.set_code,
+            base_query = db.execute("""SELECT c.card_key, c.oracle_id, c.name, p.printing_key,
+                    p.scryfall_id, p.set_code,
                     p.collector_number, p.finish, p.language, SUM(r.quantity) AS quantity
                 FROM collection_base_rows r
                 JOIN cards c ON c.card_key=r.card_key
                 JOIN printings p ON p.printing_key=r.printing_key
                 GROUP BY c.card_key, p.printing_key ORDER BY MIN(r.ordinal), MIN(r.row_id)""")
             for row in base_query:
+                if ((row["card_key"], row["printing_key"]) in snapshot_printings
+                        or (row["card_key"], row["scryfall_id"]) in snapshot_print_ids):
+                    continue
                 sources.append(_source_record(
                     row, "collection", base_file or "Original collection",
                     base_file, base_location, row["quantity"],
                 ))
-            imported_query = db.execute("""SELECT c.card_key, c.oracle_id, c.name, p.set_code,
-                    p.collector_number, p.finish, p.language, SUM(l.quantity) AS quantity,
-                    b.mode, b.deck_name, b.source_file, b.storage_location, b.created_at
+            imported_query = db.execute("""SELECT c.card_key, c.oracle_id, c.name, l.printing_key,
+                    p.scryfall_id,
+                    p.set_code,
+                    p.collector_number, p.finish, p.language, l.quantity, l.row_json,
+                    b.id AS batch_id, b.mode, b.deck_name, b.source_file, b.storage_location,
+                    b.created_at
                 FROM import_lines l
                 JOIN import_batches b ON b.id=l.batch_id
                 JOIN cards c ON c.card_key=l.card_key
                 JOIN printings p ON p.printing_key=l.printing_key
-                WHERE b.reversed_at IS NULL
-                GROUP BY b.id, c.card_key, p.printing_key ORDER BY b.id, MIN(l.ordinal)""")
+                WHERE b.reversed_at IS NULL ORDER BY b.id, l.ordinal""")
+            grouped = {}
             for row in imported_query:
+                if (row["batch_id"] <= snapshot_id
+                        and ((row["card_key"], row["printing_key"]) in snapshot_printings
+                             or (row["card_key"], row["scryfall_id"]) in snapshot_print_ids)):
+                    continue
                 mode = row["mode"]
                 filename = row["source_file"] or ""
                 deck_name = row["deck_name"] or ""
                 source_name = deck_name if mode == "deck" and deck_name else filename or "Earlier import"
+                try:
+                    original_row = json.loads(row["row_json"] or "{}")
+                except (TypeError, ValueError):
+                    original_row = {}
+                normalized = {str(key).strip().casefold(): value
+                              for key, value in original_row.items()}
+                container_name = str(normalized.get("container name") or "").strip()
+                container_type = str(normalized.get("container type") or "").strip()
+                storage_location = container_name or row["storage_location"] or ""
+                key = (row["batch_id"], row["card_key"], row["set_code"],
+                       row["collector_number"], row["finish"], row["language"],
+                       container_type.casefold(), storage_location.casefold())
+                if key not in grouped:
+                    grouped[key] = {
+                        "row": row, "mode": mode, "source_name": source_name,
+                        "source_file": filename, "storage_location": storage_location,
+                        "container_type": container_type, "quantity": 0,
+                        "created_at": row["created_at"],
+                    }
+                grouped[key]["quantity"] += int(row["quantity"] or 0)
+            for item in grouped.values():
                 sources.append(_source_record(
-                    row, mode, source_name, filename, row["storage_location"],
-                    row["quantity"], row["created_at"],
+                    item["row"], item["mode"], item["source_name"], item["source_file"],
+                    item["storage_location"], item["quantity"], item["created_at"],
+                    item["container_type"],
                 ))
+            if snapshot:
+                snapshot_query = db.execute("""SELECT c.card_key, c.oracle_id, c.name,
+                        p.set_code, p.collector_number, p.finish, p.language,
+                        r.quantity, r.row_json
+                    FROM import_container_rows r
+                    JOIN cards c ON c.card_key=r.card_key
+                    JOIN printings p ON p.printing_key=r.printing_key
+                    WHERE r.batch_id=? ORDER BY r.ordinal""", (snapshot_id,))
+                snapshot_sources = {}
+                for row in snapshot_query:
+                    try:
+                        original_row = json.loads(row["row_json"] or "{}")
+                    except (TypeError, ValueError):
+                        original_row = {}
+                    normalized = {str(key).strip().casefold(): value
+                                  for key, value in original_row.items()}
+                    container_name = str(normalized.get("container name") or "").strip()
+                    container_type = str(normalized.get("container type") or "").strip()
+                    key = (row["card_key"], row["set_code"], row["collector_number"],
+                           row["finish"], row["language"], container_type.casefold(),
+                           container_name.casefold())
+                    if key not in snapshot_sources:
+                        snapshot_sources[key] = {
+                            "row": row, "container_name": container_name,
+                            "container_type": container_type, "quantity": 0,
+                        }
+                    snapshot_sources[key]["quantity"] += int(row["quantity"] or 0)
+                for item in snapshot_sources.values():
+                    row = item["row"]
+                    sources.append(_source_record(
+                        row, "bulk", snapshot["source_file"] or "Collection snapshot",
+                        snapshot["source_file"] or "", item["container_name"],
+                        item["quantity"], container_type=item["container_type"],
+                    ))
         return sources
 
     @staticmethod

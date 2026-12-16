@@ -49,6 +49,7 @@ COLOR_ORDER = "WUBRG"
 
 # Export formats from ManaBox, Moxfield and other trackers.
 NAME_KEYS = ("name", "card name", "cardname", "card title")
+ENGLISH_NAME_KEYS = ("english name",)
 SCRYFALL_ID_KEYS = ("scryfall id", "scryfallid", "scryfall uuid")
 ORACLE_ID_KEYS = ("oracle id", "oracleid")
 QUANTITY_KEYS = ("quantity", "qty", "count", "amount")

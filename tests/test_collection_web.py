@@ -1170,11 +1170,11 @@ class CollectionWebTests(unittest.TestCase):
                 self.assertEqual(collection["summary"]["copies"], 3)
                 self.assertEqual(collection["cards"][0]["sources"], [{
                     "sourceType": "collection", "sourceName": "Original collection", "sourceFile": "",
-                    "storageLocation": "", "quantity": 1,
+                    "storageLocation": "", "containerType": "", "quantity": 1,
                     "setCode": "", "collectorNumber": "",
                 }, {
                     "sourceType": "new_set", "sourceName": "Box 4.csv", "sourceFile": "Box 4.csv",
-                    "storageLocation": "Green binder, page 6", "quantity": 2,
+                    "storageLocation": "Green binder, page 6", "containerType": "", "quantity": 2,
                     "setCode": "", "collectorNumber": "",
                 }])
                 undo = Request(

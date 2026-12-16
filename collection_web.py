@@ -731,6 +731,7 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                     "sourceName": source.get("source_name") or "Earlier import",
                     "sourceFile": source.get("source_file") or "",
                     "storageLocation": source.get("storage_location") or "",
+                    "containerType": source.get("container_type") or "",
                     "quantity": int(source.get("quantity") or 0),
                     "setCode": source.get("set_code") or "",
                     "collectorNumber": source.get("collector_number") or "",
@@ -1054,7 +1055,7 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                 if path == "/api/import":
                     encoded = submitted.get("csvBase64")
                     if not isinstance(encoded, str) or len(encoded) > 19_000_000:
-                        raise ValueError("Choose a ManaBox CSV smaller than 14 MB.")
+                        raise ValueError("Choose a collection CSV smaller than 14 MB.")
                     try:
                         csv_bytes = base64.b64decode(encoded, validate=True)
                     except (ValueError, base64.binascii.Error) as error:

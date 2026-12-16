@@ -36,7 +36,7 @@
           <kbd>/</kbd>
         </label>
         <button id="clear" class="subtle-button" type="button">Clear</button>
-        <button id="open-import" class="primary-button" type="button">Import ManaBox CSV</button>
+        <button id="open-import" class="primary-button" type="button">Import collection CSV</button>
       </div>
 
       <div class="filters">
@@ -201,14 +201,14 @@
     <button id="close-import" class="dialog-close" type="button" aria-label="Close">×</button>
     <form id="import-form" class="import-form">
       <p class="eyebrow">Collection update</p>
-      <h2>Import ManaBox CSV</h2>
-      <p class="muted">The original CSV stays unchanged. Cards are matched against the local Scryfall database.</p>
-      <label>Import type<select id="import-mode"><option value="bulk">Bulk ManaBox export — update collection</option><option value="new_set">New set — add these copies</option><option value="deck">Deck scan — add copies and reserve them</option></select></label>
-      <p id="import-mode-help" class="muted">Use a complete ManaBox export to update quantities. Existing copies are not added twice; increases and new cards are added.</p>
+      <h2>Import collection CSV</h2>
+      <p class="muted">ManaBox and Mythic Tools exports are supported. Original columns are preserved, and Mythic Tools container names are shown for each card.</p>
+      <label>Import type<select id="import-mode"><option value="bulk">Full collection export — update collection</option><option value="new_set">New set — add these copies</option><option value="deck">Deck scan — add copies and reserve them</option></select></label>
+      <p id="import-mode-help" class="muted">Use a complete ManaBox or Mythic Tools export to update quantities. Existing copies are not added twice; increases and new cards are added.</p>
       <label id="import-deck-name-wrap" hidden>Deck name<input id="import-deck-name" maxlength="100" placeholder="e.g. Friday Night Standard"></label>
       <label>Box / storage location (optional)<input id="import-storage-location" maxlength="160" placeholder="e.g. Green binder · box 4"></label>
       <p class="muted">This label and the uploaded filename or deck name will appear in each card’s details.</p>
-      <label>ManaBox CSV<input id="import-file" type="file" accept=".csv,text/csv" required></label>
+      <label>Collection CSV<input id="import-file" type="file" accept=".csv,text/csv" required></label>
       <p id="import-status" class="import-status" role="status"></p>
       <div id="import-unmatched" class="import-unmatched"></div>
       <div class="import-actions"><button id="undo-last-import" class="subtle-button" type="button" hidden>Undo latest import</button></div>

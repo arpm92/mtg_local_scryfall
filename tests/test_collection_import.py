@@ -45,6 +45,20 @@ class CollectionImportTests(unittest.TestCase):
         self.assertEqual(row["Scryfall Match Status"], "matched")
         self.assertIsNone(result["deck"])
 
+    def test_mythic_tools_export_uses_english_name_fallback_and_keeps_container_fields(self):
+        source = (
+            "Card Name,English Name,Set Code,Collector Number,Language,Quantity,Finish,"
+            "Scryfall ID,Container Type,Container Name\n"
+            "Desgaste,Abrade,SOA,37,es,2,nonfoil,wrong-print-id,box,Red box\n"
+        ).encode("utf-8")
+        result = prepare_upload(source, self.bulk, mode="new_set")
+        row = result["rows"][0]
+        self.assertEqual(row["Scryfall Match Status"], "matched")
+        self.assertEqual(row["Card Name"], "Desgaste")
+        self.assertEqual(row["Quantity"], "2")
+        self.assertEqual(row["Container Type"], "box")
+        self.assertEqual(row["Container Name"], "Red box")
+
     def test_deck_scan_builds_counted_deck_and_store_deduplicates_same_upload(self):
         source = b"Name,Quantity,Set code\nAbrade,2,SOA\nIsland,3,TST\n"
         result = prepare_upload(source, self.bulk, mode="deck", deck_name="Sideboard Practice")

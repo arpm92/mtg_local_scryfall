@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare and persist ManaBox CSV imports without editing source exports."""
+"""Prepare and persist ManaBox/Mythic Tools CSV imports without editing source exports."""
 
 import csv
 import hashlib
@@ -12,6 +12,7 @@ from pathlib import Path
 
 from enrich_mtg_collection import (
     ADDED_COLUMNS,
+    ENGLISH_NAME_KEYS,
     NAME_KEYS,
     ORACLE_ID_KEYS,
     QUANTITY_KEYS,
@@ -140,7 +141,7 @@ def _copies_not_imported_yet(uploaded_rows, previously_imported_rows):
 
 
 def prepare_upload(csv_bytes, bulk_path, mode="bulk", deck_name=None, indexes=None):
-    """Parse and enrich a ManaBox CSV upload using the local Oracle bulk file.
+    """Parse and enrich a collection CSV upload using the local Oracle bulk file.
 
     Returns original rows with Oracle fields added, an unmatched-row report,
     summary totals, a content hash, and (for a fully matched deck scan) a
@@ -149,7 +150,7 @@ def prepare_upload(csv_bytes, bulk_path, mode="bulk", deck_name=None, indexes=No
     if mode not in ("bulk", "new_set", "deck"):
         raise ValueError("Choose a bulk update, new-set addition, or deck scan.")
     if not isinstance(csv_bytes, (bytes, bytearray)) or not csv_bytes:
-        raise ValueError("The uploaded ManaBox CSV is empty.")
+        raise ValueError("The uploaded collection CSV is empty.")
     deck_name = str(deck_name or "").strip()
     if mode == "deck" and (not deck_name or len(deck_name) > 100):
         raise ValueError("A deck scan needs a name between 1 and 100 characters.")
@@ -160,15 +161,16 @@ def prepare_upload(csv_bytes, bulk_path, mode="bulk", deck_name=None, indexes=No
     try:
         fields, source_rows, delimiter, encoding = read_csv(temp_path)
     except (OSError, csv.Error, UnicodeError, ValueError) as error:
-        raise ValueError("Could not read the uploaded ManaBox CSV: {}".format(error)) from error
+        raise ValueError("Could not read the uploaded collection CSV: {}".format(error)) from error
     finally:
         temp_path.unlink(missing_ok=True)
 
     if not source_rows:
-        raise ValueError("The uploaded ManaBox CSV contains no card rows.")
+        raise ValueError("The uploaded collection CSV contains no card rows.")
     name_column = get_column(fields, NAME_KEYS)
     if not name_column:
-        raise ValueError("The uploaded ManaBox CSV needs a card name column.")
+        raise ValueError("The uploaded collection CSV needs a card name column.")
+    english_name_column = get_column(fields, ENGLISH_NAME_KEYS)
     oracle_column = get_column(fields, ORACLE_ID_KEYS)
     print_column = get_column(fields, SCRYFALL_ID_KEYS)
     quantity_column = get_column(fields, QUANTITY_KEYS)
@@ -205,7 +207,14 @@ def prepare_upload(csv_bytes, bulk_path, mode="bulk", deck_name=None, indexes=No
         row["Quantity"] = str(quantity)
         total_copies += quantity
 
-        card, method, note = lookup(row, name_column, oracle_column, print_column, indexes)
+        # Mythic Tools may export a localized Card Name. Its English Name
+        # column is a safe fallback when a printing ID is absent or invalid.
+        match_name_column = (
+            english_name_column
+            if english_name_column and str(row.get(english_name_column) or "").strip()
+            else name_column
+        )
+        card, method, note = lookup(row, match_name_column, oracle_column, print_column, indexes)
         if card:
             enrichment = make_enrichment(card, method, note)
             row.update({key: value for key, value in enrichment.items() if key not in fields})
@@ -337,6 +346,11 @@ class CollectionImportStore:
                 "sha256": prepared["sha256"],
                 "summary": prepared.get("summary") or {},
                 "rows": rows_to_store,
+                "container_snapshot_rows": (
+                    prepared["rows"] if prepared.get("mode") == "bulk" and any(
+                        _row_value(row, "Container Name") for row in prepared["rows"]
+                    ) else []
+                ),
                 "added_copies": added_copies,
                 "already_present_copies": already_present_copies,
                 "previously_added_copies": previously_added_copies,
@@ -374,19 +388,47 @@ class CollectionImportStore:
         sources = []
         with _STORE_LOCK:
             entries = self._load()["imports"]
-        for entry in entries:
+        snapshot_index = next((index for index in range(len(entries) - 1, -1, -1)
+                               if entries[index].get("container_snapshot_rows")), None)
+        snapshot_rows = entries[snapshot_index].get("container_snapshot_rows", []) if snapshot_index is not None else []
+        snapshot_keys = {(_inventory_key(row), _printing_key(row)) for row in snapshot_rows}
+        for entry_index, entry in enumerate(entries):
             mode = entry.get("mode") or "import"
             source_file = entry.get("source_file") or ""
             deck_name = entry.get("deck_name") or ""
             source_name = deck_name if mode == "deck" and deck_name else source_file or "Earlier import"
             for row in entry.get("rows", []):
+                if (snapshot_index is not None and entry_index <= snapshot_index
+                        and (_inventory_key(row), _printing_key(row)) in snapshot_keys):
+                    continue
                 name = str(row.get("Oracle Name") or row.get("Name") or "Unknown card").strip()
                 oracle_id = str(row.get("Scryfall Oracle ID") or row.get("Oracle ID") or "").strip()
                 sources.append({
                     "card_key": "oracle:" + oracle_id.casefold() if oracle_id else "name:" + name.casefold(),
                     "oracle_id": oracle_id, "name": name, "source_type": mode,
                     "source_name": source_name, "source_file": source_file,
-                    "storage_location": entry.get("storage_location") or "",
+                    "storage_location": _row_value(row, "Container Name") or entry.get("storage_location") or "",
+                    "container_type": _row_value(row, "Container Type"),
+                    "quantity": _quantity(row),
+                    "set_code": row.get("Set code") or row.get("Set Code") or row.get("Set") or "",
+                    "collector_number": row.get("Collector number") or row.get("Collector Number") or "",
+                    "finish": row.get("Foil") or row.get("Finish") or "",
+                    "language": row.get("Language") or "",
+                })
+        if snapshot_index is not None:
+            entry = entries[snapshot_index]
+            source_file = entry.get("source_file") or ""
+            for row in snapshot_rows:
+                if str(row.get("Scryfall Match Status") or "").casefold() == "unmatched":
+                    continue
+                name = str(row.get("Oracle Name") or row.get("Name") or "Unknown card").strip()
+                oracle_id = str(row.get("Scryfall Oracle ID") or row.get("Oracle ID") or "").strip()
+                sources.append({
+                    "card_key": "oracle:" + oracle_id.casefold() if oracle_id else "name:" + name.casefold(),
+                    "oracle_id": oracle_id, "name": name, "source_type": "bulk",
+                    "source_name": source_file or "Collection snapshot", "source_file": source_file,
+                    "storage_location": _row_value(row, "Container Name"),
+                    "container_type": _row_value(row, "Container Type"),
                     "quantity": _quantity(row),
                     "set_code": row.get("Set code") or row.get("Set Code") or row.get("Set") or "",
                     "collector_number": row.get("Collector number") or row.get("Collector Number") or "",

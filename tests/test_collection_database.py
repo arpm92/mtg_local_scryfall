@@ -98,6 +98,32 @@ class CollectionDatabaseTests(unittest.TestCase):
              ("Friday Deck", "friday-deck.csv", "Deck case 2", 1)],
         )
 
+    def test_full_container_snapshot_updates_existing_copy_locations_without_adding_copies(self):
+        base = [{"Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a",
+                 "Scryfall ID": "printing-a", "Set code": "TST"}]
+        database = CollectionDatabase(self.db_path)
+        database.initialize(base_rows=base)
+        prepared = {
+            "mode": "bulk", "sha256": "container-snapshot", "source_file": "mythic.csv",
+            "summary": {"rows": 1, "copies": 2, "matched_rows": 1, "unmatched_rows": 0},
+            "rows": [{"Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a",
+                      "Scryfall ID": "printing-a", "Set code": "TST", "Finish": "nonfoil",
+                      "Language": "en", "Container Type": "box", "Container Name": "Red box",
+                      "Scryfall Match Status": "matched"}],
+            "deck": None,
+        }
+
+        result = database.add(prepared, existing_rows=base)
+
+        self.assertEqual(result["added_copies"], 0)
+        self.assertEqual(database.stats()["copies"], 2)
+        sources = database.card_sources()
+        self.assertEqual(len(sources), 1)
+        self.assertEqual(sources[0]["source_file"], "mythic.csv")
+        self.assertEqual(sources[0]["storage_location"], "Red box")
+        self.assertEqual(sources[0]["container_type"], "box")
+        self.assertEqual(sources[0]["quantity"], 2)
+
     def test_upgrades_existing_database_with_provenance_columns(self):
         connection = sqlite3.connect(str(self.db_path))
         connection.executescript("""
@@ -121,7 +147,7 @@ class CollectionDatabaseTests(unittest.TestCase):
         connection.close()
         self.assertIn("source_file", columns)
         self.assertIn("storage_location", columns)
-        self.assertEqual(version, 2)
+        self.assertEqual(version, 3)
 
     def test_bulk_update_keeps_existing_delta_semantics(self):
         base = [{"Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a",

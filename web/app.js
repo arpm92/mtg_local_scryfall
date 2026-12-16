@@ -152,7 +152,8 @@ function openCard(index) {
   const sourceRows = (card.sources || []).map(source => {
     const typeLabel = source.sourceType === 'deck' ? 'Deck scan' : source.sourceType === 'collection' ? 'Collection file' : source.sourceType === 'bulk' ? 'Bulk update' : source.sourceType === 'new_set' ? 'New set' : 'Import';
     const printing = [source.setCode && source.setCode.toUpperCase(), source.collectorNumber && `#${source.collectorNumber}`].filter(Boolean).join(' ');
-    return `<li><strong>${escapeHtml(typeLabel)}: ${escapeHtml(source.sourceName)}</strong><span>${source.quantity} ${source.quantity === 1 ? 'copy' : 'copies'}${printing ? ` · ${escapeHtml(printing)}` : ''}</span>${source.sourceFile && source.sourceFile !== source.sourceName ? `<span>File: ${escapeHtml(source.sourceFile)}</span>` : ''}<span>Box / location: ${escapeHtml(source.storageLocation || 'Not recorded')}</span></li>`;
+    const containerType = source.containerType ? `${source.containerType[0].toUpperCase()}${source.containerType.slice(1)} · ` : '';
+    return `<li><strong>${escapeHtml(typeLabel)}: ${escapeHtml(source.sourceName)}</strong><span>${source.quantity} ${source.quantity === 1 ? 'copy' : 'copies'}${printing ? ` · ${escapeHtml(printing)}` : ''}</span>${source.sourceFile && source.sourceFile !== source.sourceName ? `<span>File: ${escapeHtml(source.sourceFile)}</span>` : ''}<span>Box / location: ${escapeHtml(containerType + (source.storageLocation || 'Not recorded'))}</span></li>`;
   }).join('');
   const sourceView = `<section class="card-sources"><h3>Where to find it</h3>${sourceRows ? `<ul>${sourceRows}</ul>` : '<p class="muted">No import source details are available for this card.</p>'}</section>`;
   const art = card.imageUrl ? `<img src="${escapeHtml(card.imageUrl)}" alt="${escapeHtml(card.name)}">` : '<div class="dialog-art-placeholder"></div>';
@@ -204,7 +205,7 @@ function setImportMode() {
     ? 'Adds every copy in this file, including cards you already own. Choose this only for newly acquired cards; uploading the exact same file again will not add it twice.'
     : mode === 'deck'
       ? 'Adds the scanned cards to your collection and reserves those quantities for this deck.'
-      : 'Use a complete ManaBox export to update quantities. Existing copies are not added twice; increases and new cards are added.';
+      : 'Use a complete ManaBox or Mythic Tools export to update quantities. Existing copies are not added twice; increases and new cards are added.';
 }
 $('#open-import').addEventListener('click', () => { setImportMode(); $('#import-status').textContent = ''; $('#import-unmatched').innerHTML = ''; importDialog.showModal(); refreshUndoImportButton(); });
 $('#close-import').addEventListener('click', () => importDialog.close());
@@ -244,7 +245,7 @@ $('#import-form').addEventListener('submit', async event => {
   const file = $('#import-file').files[0]; const mode = $('#import-mode').value;
   const deckName = $('#import-deck-name').value.trim(); const status = $('#import-status');
   $('#import-unmatched').innerHTML = '';
-  if (!file) { status.textContent = 'Choose a ManaBox CSV first.'; return; }
+  if (!file) { status.textContent = 'Choose a collection CSV first.'; return; }
   if (file.size > 14 * 1024 * 1024) { status.textContent = 'Choose a CSV smaller than 14 MB.'; return; }
   if (mode === 'deck' && !deckName) { status.textContent = 'Enter a name for this scanned deck.'; return; }
   const submit = $('#submit-import'); submit.disabled = true; submit.textContent = 'Analyzing…';
