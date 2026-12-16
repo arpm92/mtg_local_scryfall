@@ -1143,7 +1143,8 @@ class CollectionWebTests(unittest.TestCase):
         database_path = self.root / "outputs" / "mtg_collection.sqlite3"
         database = CollectionDatabase(database_path)
         database.initialize(base_rows=web.read_csv(csv_path)[1])
-        runtime_csv = web.materialize_collection_rows(database.collection_rows(), self.root / "outputs")
+        runtime_csv = web.materialize_collection_rows(database.collection_rows())
+        self.assertNotEqual(runtime_csv.parent, self.root / "outputs")
         payload = web.load_collection(runtime_csv, cache)
 
         with patch.object(web, "ROOT", self.root):

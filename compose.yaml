@@ -2,6 +2,7 @@ services:
   mtg-collection:
     build: .
     image: local/mtg-collection:latest
+    pull_policy: build
     container_name: mtg-collection
     restart: unless-stopped
     init: true

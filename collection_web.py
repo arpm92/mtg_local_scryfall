@@ -395,8 +395,13 @@ def materialize_imported_collection(source_csv, extra_rows, output_dir):
     return target
 
 
-def materialize_collection_rows(collection_rows, output_dir):
-    """Write database rows to a temporary CSV for existing card indexing code."""
+def materialize_collection_rows(collection_rows, output_dir=None):
+    """Write database rows to a runtime CSV for existing card indexing code.
+
+    Keep this generated adapter outside the persistent outputs bind mount by
+    default. In Docker that directory is host-managed and may contain files
+    whose permissions prevent atomic replacement during collection refreshes.
+    """
     rows = list(collection_rows or [])
     fields = []
     for row in rows:
@@ -405,7 +410,7 @@ def materialize_collection_rows(collection_rows, output_dir):
                 fields.append(field)
     if not fields:
         raise ValueError("The saved collection database contains no rows.")
-    output_dir = Path(output_dir)
+    output_dir = Path(output_dir) if output_dir else Path(tempfile.gettempdir()) / "mtg_collection_runtime"
     output_dir.mkdir(parents=True, exist_ok=True)
     target = output_dir / ".collection_from_database.csv"
     fd, temp_name = tempfile.mkstemp(prefix=".collection_from_database.", suffix=".tmp", dir=str(output_dir))
@@ -687,7 +692,7 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
     class CollectionHandler(BaseHTTPRequestHandler):
         def refresh_collection(self):
             runtime_csv = (
-                materialize_collection_rows(collection_database.collection_rows(), ROOT / "outputs")
+                materialize_collection_rows(collection_database.collection_rows())
                 if collection_database else materialize_imported_collection(
                     collection_csv, import_store.imported_rows(), ROOT / "outputs"
                 )
@@ -1247,7 +1252,7 @@ def main():
                             base_source_file=csv_path.name if csv_path else None)
         import_store = database
         bulk_path = choose_bulk_file(DEFAULT_CACHE)
-        runtime_csv = materialize_collection_rows(database.collection_rows(), ROOT / "outputs")
+        runtime_csv = materialize_collection_rows(database.collection_rows())
         payload = load_collection(runtime_csv)
         payload["source"] = csv_path.name if csv_path else database.path.name
         architect = load_architect()
