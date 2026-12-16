@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from enrich_mtg_collection import card_field, iter_oracle_cards, read_csv
+from enrich_mtg_collection import ADDED_COLUMNS, card_field, iter_oracle_cards, normalize_header, read_csv
 from collection_allocation import annotate_card_availability, summarize_allocations
 from collection_import import CollectionImportStore, prepare_upload
 from collection_database import CollectionDatabase, backup_legacy_files
@@ -403,11 +403,21 @@ def materialize_collection_rows(collection_rows, output_dir=None):
     whose permissions prevent atomic replacement during collection refreshes.
     """
     rows = list(collection_rows or [])
-    fields = []
+    canonical_headers = {
+        normalize_header(field): field
+        for field in (
+            "Name", "Set code", "Set name", "Collector number", "Foil", "Rarity",
+            "Quantity", "Scryfall ID", "Language", *ADDED_COLUMNS,
+        )
+    }
+    fields_by_header = {}
     for row in rows:
         for field in row:
-            if field not in fields:
-                fields.append(field)
+            normalized = normalize_header(field)
+            if not normalized:
+                raise ValueError("The saved collection contains a blank column name.")
+            fields_by_header.setdefault(normalized, canonical_headers.get(normalized, field))
+    fields = list(fields_by_header.values())
     if not fields:
         raise ValueError("The saved collection database contains no rows.")
     output_dir = Path(output_dir) if output_dir else Path(tempfile.gettempdir()) / "mtg_collection_runtime"
@@ -418,7 +428,21 @@ def materialize_collection_rows(collection_rows, output_dir=None):
         with os.fdopen(fd, "w", encoding="utf-8-sig", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
             writer.writeheader()
-            writer.writerows(rows)
+            for row in rows:
+                canonical_row = {}
+                for field, value in row.items():
+                    canonical_field = fields_by_header[normalize_header(field)]
+                    previous = canonical_row.get(canonical_field)
+                    if (canonical_field in canonical_row and str(previous or "").strip()
+                            and str(value or "").strip() and previous != value):
+                        raise ValueError(
+                            "The saved collection has conflicting values for column '{}'.".format(
+                                canonical_field
+                            )
+                        )
+                    if canonical_field not in canonical_row or not str(previous or "").strip():
+                        canonical_row[canonical_field] = value
+                writer.writerow(canonical_row)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp_name, target)

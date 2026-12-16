@@ -1124,6 +1124,21 @@ class CollectionWebTests(unittest.TestCase):
                 thread.join(timeout=2)
 
 
+    def test_materialized_sqlite_rows_merge_case_insensitive_csv_headers(self):
+        rows = [
+            {"Name": "Old row", "Set code": "tst", "Quantity": "1"},
+            {"Name": "New row", "Set Code": "mtg", "Set Name": "New Set", "Quantity": "2"},
+        ]
+
+        runtime_csv = web.materialize_collection_rows(rows, self.root / "runtime")
+        fields, parsed_rows, _, _ = web.read_csv(runtime_csv)
+
+        normalized = [web.normalize_header(field) for field in fields]
+        self.assertEqual(len(normalized), len(set(normalized)))
+        self.assertEqual(parsed_rows[0]["Set code"], "tst")
+        self.assertEqual(parsed_rows[1]["Set code"], "mtg")
+        self.assertEqual(parsed_rows[1]["Set name"], "New Set")
+
     def test_sqlite_backed_import_is_visible_after_store_reopen(self):
         csv_path = self.root / "collection.csv"
         csv_path.write_text(
