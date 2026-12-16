@@ -66,6 +66,18 @@ class CollectionDatabase:
         finally:
             connection.close()
 
+    def needs_base_migration(self):
+        """Whether the legacy collection CSV must still be imported into SQLite."""
+        if not self.path.is_file():
+            return True
+        with self._database() as db:
+            metadata_table = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='metadata'"
+            ).fetchone()
+            if not metadata_table:
+                return True
+            return self._meta(db, "base_rows_migrated") is None
+
     def initialize(self, base_rows=None, import_ledger_path=None, decks_root=None,
                    base_source_file=None, base_storage_location=""):
         """Create the schema and idempotently import legacy CSV/JSON state."""

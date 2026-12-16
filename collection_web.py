@@ -1244,7 +1244,10 @@ def main():
                 raise
             csv_path = None
         ledger_path = ROOT / "outputs" / "collection_imports.json"
-        base_rows = read_csv(csv_path)[1] if csv_path else None
+        # Once the legacy CSV has been migrated, SQLite is the source of truth.
+        # Do not parse the old file on every restart: it may be absent or have
+        # changed headers, and those rows are no longer needed to start the app.
+        base_rows = read_csv(csv_path)[1] if csv_path and database.needs_base_migration() else None
         if not database.path.exists():
             backup_legacy_files(ROOT / "outputs", ledger_path, ROOT / "outputs", csv_path)
         database.initialize(base_rows=base_rows, import_ledger_path=ledger_path,

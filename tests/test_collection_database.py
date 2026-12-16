@@ -29,6 +29,16 @@ class CollectionDatabaseTests(unittest.TestCase):
         self.assertEqual(rows[0]["Quantity"], "2")
         self.assertEqual(database.stats(), {"rows": 1, "cards": 1, "copies": 2})
 
+    def test_base_csv_is_only_needed_until_migration_is_complete(self):
+        database = CollectionDatabase(self.db_path)
+        self.assertTrue(database.needs_base_migration())
+
+        database.initialize(base_rows=[{
+            "Name": "Island", "Quantity": "1", "Scryfall Oracle ID": "oracle-island",
+        }])
+
+        self.assertFalse(database.needs_base_migration())
+
     def test_migrates_import_ledger_and_saved_decks_once(self):
         imports_path = self.root / "collection_imports.json"
         imports_path.write_text(json.dumps({"version": 1, "imports": [{
