@@ -39,6 +39,16 @@ class CollectionDatabaseTests(unittest.TestCase):
 
         self.assertFalse(database.needs_base_migration())
 
+    def test_existing_base_rows_do_not_require_a_legacy_migration_marker(self):
+        database = CollectionDatabase(self.db_path)
+        database.initialize(base_rows=[{
+            "Name": "Island", "Quantity": "1", "Scryfall Oracle ID": "oracle-island",
+        }])
+        with sqlite3.connect(str(self.db_path)) as connection:
+            connection.execute("DELETE FROM metadata WHERE key='base_rows_migrated'")
+
+        self.assertFalse(database.needs_base_migration())
+
     def test_migrates_import_ledger_and_saved_decks_once(self):
         imports_path = self.root / "collection_imports.json"
         imports_path.write_text(json.dumps({"version": 1, "imports": [{

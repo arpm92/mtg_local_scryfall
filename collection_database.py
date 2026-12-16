@@ -76,7 +76,16 @@ class CollectionDatabase:
             ).fetchone()
             if not metadata_table:
                 return True
-            return self._meta(db, "base_rows_migrated") is None
+            if self._meta(db, "base_rows_migrated") is not None:
+                return False
+            rows_table = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='collection_base_rows'"
+            ).fetchone()
+            if rows_table:
+                row_count = db.execute("SELECT COUNT(*) FROM collection_base_rows").fetchone()[0]
+                if row_count:
+                    return False
+            return True
 
     def initialize(self, base_rows=None, import_ledger_path=None, decks_root=None,
                    base_source_file=None, base_storage_location=""):
