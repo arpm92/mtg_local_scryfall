@@ -818,7 +818,9 @@ async function deleteDeck(index) {
   $('#deck-status').className = 'deck-status success';
   $('#deck-status').textContent = deck.format === 'scanned'
     ? `Removed the reservation for “${deck.name}”. Its cards remain in your collection.`
-    : `Deleted “${deck.name}”. Files moved to outputs/.trash.`;
+    : result.retained_sources?.length
+      ? `Deleted “${deck.name}”. An archive copy is in outputs/.trash; the app could not remove the original export because of file permissions.`
+      : `Deleted “${deck.name}”. Files moved to outputs/.trash.`;
 }
 async function validateDeck() {
   clearDeckValidation();

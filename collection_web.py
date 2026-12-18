@@ -683,13 +683,25 @@ def archive_saved_deck(format_name, deck_name, outputs_root=ROOT / "outputs"):
         raise ValueError("Unsafe trash destination.")
     destination.mkdir(parents=True, exist_ok=False)
     moved = []
+    retained_sources = []
     for path in bundle:
         path = path.resolve()
         if path.parent == format_dir and path.is_file():
             target = destination / path.name
-            shutil.move(str(path), str(target))
+            try:
+                shutil.move(str(path), str(target))
+            except PermissionError:
+                # Some older exported deck files can be readable and writable but
+                # not unlinkable by the container user (for example, files created
+                # by a different owner on a mounted output volume). Preserve an
+                # archive copy, then let the database remove the active deck record.
+                shutil.copy2(str(path), str(target))
+                retained_sources.append(str(path))
             moved.append(str(target))
-    return {"name": deck_name, "format": format_name, "trash": str(destination), "moved": moved}
+    return {
+        "name": deck_name, "format": format_name, "trash": str(destination),
+        "moved": moved, "retained_sources": retained_sources,
+    }
 
 
 def make_handler(payload, architect=None, engine_cards=None, auth_username="", auth_password="", chat=None,
