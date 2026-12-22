@@ -87,6 +87,7 @@
               <button class="active" type="button" data-deck-view="grid" aria-pressed="true">Cards</button>
               <button type="button" data-deck-view="list" aria-pressed="false">List</button>
             </div>
+            <button id="build-deck-mode" class="subtle-button" type="button" aria-pressed="false" hidden>Build deck</button>
             <button id="new-deck" class="subtle-button" type="button">New</button>
             <button id="simulate-deck" class="subtle-button" type="button" disabled>Run Forge simulation</button>
             <button id="test-hand" class="subtle-button" type="button" disabled>Test hand</button>
@@ -98,6 +99,7 @@
             <button id="validate-deck" class="subtle-button" type="button">Validate deck</button>
             <button id="save-deck" class="primary-button" type="button" disabled>Save deck</button>
           </div>
+          <p id="build-deck-progress" class="build-deck-progress" role="status" hidden></p>
           <p id="deck-status" class="deck-status" role="status"></p>
           <section id="deck-validation" class="deck-validation" aria-live="polite" hidden></section>
           <div id="deck-summary" class="deck-summary" aria-live="polite"></div>

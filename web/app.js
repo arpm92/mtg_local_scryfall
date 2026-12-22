@@ -1,4 +1,4 @@
-const state = { all: [], filtered: [], visible: 60, formats: {}, savedDecks: [], chatMessages: [], chatAvailable: false, chatModelsLoaded: false, deckView: 'grid', deckInfo: null, reservationDeck: null, validatedDeckFingerprint: null, deckValidation: null, deck: {main: {}, sideboard: {}, commanders: {}} };
+const state = { all: [], filtered: [], visible: 60, formats: {}, savedDecks: [], chatMessages: [], chatAvailable: false, chatModelsLoaded: false, deckView: 'grid', deckInfo: null, reservationDeck: null, validatedDeckFingerprint: null, deckValidation: null, buildMode: false, buildChecks: loadBuildChecks(), deck: {main: {}, sideboard: {}, commanders: {}} };
 const DEFAULT_CHAT_MODEL = 'gpt-5.6-luna';
 const $ = (selector) => document.querySelector(selector);
 const grid = $('#card-grid');
@@ -6,6 +6,30 @@ const search = $('#search');
 const controls = ['color-filter', 'type-filter', 'set-filter', 'rarity-filter', 'foil-filter', 'sort'].map(id => $(`#${id}`));
 
 function normalize(value) { return String(value ?? '').toLocaleLowerCase(); }
+function loadBuildChecks() {
+  try { const parsed = JSON.parse(localStorage.getItem('mtg-deck-build-checks-v1') || '{}'); return parsed && typeof parsed === 'object' ? parsed : {}; }
+  catch { return {}; }
+}
+function saveBuildChecks() {
+  try { localStorage.setItem('mtg-deck-build-checks-v1', JSON.stringify(state.buildChecks)); }
+  catch { /* The checklist still works for this page session when storage is unavailable. */ }
+}
+function buildDeckKey(deck = state.deckInfo) { return deck ? `${deck.format}::${deck.name}` : ''; }
+function buildEntryKey(section, name) { return `${section}::${name}`; }
+function isBuildEntryChecked(section, name) {
+  const checks = state.buildChecks[buildDeckKey()] || {};
+  return checks[buildEntryKey(section, name)] === true;
+}
+function setBuildEntryChecked(section, name, checked) {
+  const key = buildDeckKey();
+  if (!key) return;
+  if (!state.buildChecks[key]) state.buildChecks[key] = {};
+  const entry = buildEntryKey(section, name);
+  if (checked) state.buildChecks[key][entry] = true;
+  else delete state.buildChecks[key][entry];
+  saveBuildChecks();
+  renderBuildDeckProgress();
+}
 function list(value) { return normalize(value) === 'colorless' ? [] : normalize(value).split(',').map(x => x.trim()).filter(Boolean); }
 function tokenize(query) {
   const tokens = []; let current = ''; let quoted = false;
@@ -371,12 +395,14 @@ function deckVisualCard(name, count, section) {
   const actions = state.deckInfo?.format === 'scanned' ? '' : `<span class="deck-card-actions"><button type="button" data-remove="${section}" data-card="${escapeHtml(name)}" aria-label="Remove ${escapeHtml(name)}">−</button><button type="button" data-add="${section}" data-card="${escapeHtml(name)}" aria-label="Add another ${escapeHtml(name)}">+</button></span>`;
   const status = deckOwnershipStatus(name, count);
   const oracle = card?.oracleText ? `<details class="deck-card-oracle"><summary>Oracle text</summary><p>${escapeHtml(card.oracleText)}</p>${card.scryfallUrl ? `<a href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Scryfall</a>` : ''}</details>` : '';
+  const buildCheck = state.buildMode && state.deckInfo ? `<label class="deck-build-check"><input type="checkbox" data-build-section="${section}" data-build-card="${escapeHtml(name)}" ${isBuildEntryChecked(section, name) ? 'checked' : ''}><span>Collected</span>${count > 1 ? `<b>×${count}</b>` : ''}</label>` : '';
   return `<article class="deck-visual-card">
     <span class="deck-qty">${count}×</span>
     <button class="deck-card-art" type="button" ${preview} aria-label="View ${escapeHtml(name)}">${art}</button>
     ${status ? `<span class="deck-ownership-ribbon">${escapeHtml(status)}</span>` : ''}
     ${actions}
     <span class="deck-visual-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
+    ${buildCheck}
     ${oracle}
   </article>`;
 }
@@ -511,6 +537,9 @@ function renderDeckBuilder() {
   $('.deck-workspace').classList.toggle('deck-workspace-scanned', scanned);
   const config = state.formats[format] || {main_size: 0, sideboard_target: 0, commander_min: 0};
   $('#deck-name').readOnly = false; $('#deck-format').disabled = false;
+  $('#build-deck-mode').hidden = !state.deckInfo || scanned;
+  $('#build-deck-mode').textContent = state.buildMode ? 'Finish building' : 'Build deck';
+  $('#build-deck-mode').setAttribute('aria-pressed', String(state.buildMode));
   const deckIsValidated = state.validatedDeckFingerprint === currentDeckFingerprint;
   $('#save-deck').disabled = !hasCards;
   $('#save-deck').textContent = !deckIsValidated ? 'Validate & save'
@@ -557,6 +586,28 @@ function renderDeckBuilder() {
     renderDeckSection(container, section);
   });
   renderTokens();
+  renderBuildDeckProgress();
+}
+function renderBuildDeckProgress() {
+  const progress = $('#build-deck-progress');
+  const button = $('#build-deck-mode');
+  if (!progress || !button) return;
+  if (!state.buildMode || !state.deckInfo || isScannedSource()) {
+    progress.hidden = true;
+    progress.textContent = '';
+    return;
+  }
+  const checks = state.buildChecks[buildDeckKey()] || {};
+  let done = 0;
+  let total = 0;
+  for (const section of ['commanders', 'main', 'sideboard']) {
+    for (const [name, count] of Object.entries(state.deck[section] || {})) {
+      total += Number(count) || 0;
+      if (checks[buildEntryKey(section, name)]) done += Number(count) || 0;
+    }
+  }
+  progress.hidden = false;
+  progress.textContent = `${done} of ${total} cards collected. Each checkbox marks all copies of that card as collected.`;
 }
 function updateUnownedCsvButton() {
   const button = $('#download-unowned-csv');
@@ -580,6 +631,7 @@ async function downloadUnownedCsv() {
   }
 }
 function clearDeckValidation() {
+  state.buildMode = false;
   state.validatedDeckFingerprint = null;
   state.deckValidation = null;
   $('#save-deck').disabled = true;
@@ -702,7 +754,7 @@ function createNewDeck() {
   $('#deck-editor').scrollIntoView({behavior: 'smooth', block: 'start'});
   $('#deck-name').focus();
 }
-function loadSavedDeck(deck) { closeHandTester(); clearDeckValidation(); state.deckInfo = deck; state.reservationDeck = {name: deck.name, format: deck.format}; state.deck = {main: {...deck.main}, sideboard: {...(deck.sideboard || {})}, commanders: {...(deck.commanders || {})}}; $('#deck-name').value = deck.name; $('#deck-format').value = deck.format; $('#chat-deck').value = deck.name; renderDeckBuilder(); if (deck.format !== 'scanned') checkSavedDeck(deck); }
+function loadSavedDeck(deck) { closeHandTester(); clearDeckValidation(); state.buildMode = false; state.deckInfo = deck; state.reservationDeck = {name: deck.name, format: deck.format}; state.deck = {main: {...deck.main}, sideboard: {...(deck.sideboard || {})}, commanders: {...(deck.commanders || {})}}; $('#deck-name').value = deck.name; $('#deck-format').value = deck.format; $('#chat-deck').value = deck.name; renderDeckBuilder(); if (deck.format !== 'scanned') checkSavedDeck(deck); }
 function exportCurrentDeck() {
   const deck = {...state.deck, name: $('#deck-name').value.trim() || 'deck'};
   const kind = $('#deck-export-format').value;
@@ -885,6 +937,8 @@ $('#export-deck').addEventListener('click', exportCurrentDeck);
 $('#copy-deck-export').addEventListener('click', copyCurrentDeckExport);
 $('#download-unowned-csv').addEventListener('click', downloadUnownedCsv);
 $('.deck-list-panel').addEventListener('click', event => { const add = event.target.closest('[data-add]'); const remove = event.target.closest('[data-remove]'); if (add) addToDeck(add.dataset.card, add.dataset.add); if (remove) removeFromDeck(remove.dataset.card, remove.dataset.remove); });
+$('.deck-list-panel').addEventListener('change', event => { const checkbox = event.target.closest('[data-build-card]'); if (checkbox) setBuildEntryChecked(checkbox.dataset.buildSection, checkbox.dataset.buildCard, checkbox.checked); });
+$('#build-deck-mode').addEventListener('click', () => { state.buildMode = !state.buildMode; renderDeckBuilder(); });
 $('#decks-view').addEventListener('click', event => {
   const preview = event.target.closest('[data-preview-index]');
   if (preview) openCard(Number(preview.dataset.previewIndex));

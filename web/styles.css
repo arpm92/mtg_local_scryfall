@@ -104,6 +104,7 @@ kbd { color: var(--muted); border: 1px solid var(--line); border-radius: 4px; pa
 .deck-status { min-height: 24px; color: var(--muted); }
 .deck-status.error { color: var(--danger); }
 .deck-status.success { color: #83dfa1; }
+.build-deck-progress { margin: 4px 0 8px; padding: 9px 11px; color: var(--accent-2); background: #d7b67112; border: 1px solid #d7b67155; border-radius: 7px; font-size: 13px; }
 .deck-validation { margin: 8px 0 16px; padding: 14px; background: #11151a; border: 1px solid var(--line); border-radius: 9px; }
 .validation-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .validation-collapsible > summary, .primer-collapsible > summary { list-style: none; cursor: pointer; }
@@ -222,6 +223,11 @@ kbd { color: var(--muted); border: 1px solid var(--line); border-radius: 4px; pa
 .deck-visual-card:hover .deck-card-actions, .deck-visual-card:focus-within .deck-card-actions { opacity: 1; }
 .deck-card-actions button { width: 30px; height: 30px; color: var(--text); background: #111e; border: 1px solid #ffffff55; border-radius: 50%; font-weight: 800; }
 .deck-visual-name { display: block; padding: 6px 2px 0; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.deck-build-check { display: flex; align-items: center; gap: 5px; margin: 5px 2px 0; color: var(--muted); font-size: 11px; cursor: pointer; }
+.deck-build-check input { width: 16px; height: 16px; margin: 0; accent-color: #83dfa1; }
+.deck-build-check b { margin-left: auto; color: var(--text); font-size: 10px; }
+.deck-build-check:has(input:checked) { color: #83dfa1; }
+.deck-list-view .deck-build-check { grid-column: 2 / 4; margin: 0 8px 7px; }
 .deck-list-view { display: block; }
 .deck-list-view .deck-visual-card { display: grid; grid-template-columns: 42px 1fr auto; align-items: center; border-bottom: 1px solid var(--line); border-radius: 0; }
 .deck-list-view .deck-card-art { width: 34px; margin: 4px; box-shadow: none; }

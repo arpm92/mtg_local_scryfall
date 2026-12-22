@@ -706,6 +706,18 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn(".chat-messages { min-height: 34dvh;", stylesheet)
         self.assertIn(".chat-form { grid-template-columns: minmax(0, 1fr) auto;", stylesheet)
 
+    def test_saved_deck_build_checklist_is_available_and_persists_progress(self):
+        index = (web.ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        app_script = (web.ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        stylesheet = (web.ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+
+        self.assertIn('id="build-deck-mode"', index)
+        self.assertIn('id="build-deck-progress"', index)
+        self.assertIn("data-build-card=", app_script)
+        self.assertIn("mtg-deck-build-checks-v1", app_script)
+        self.assertIn("Each checkbox marks all copies", app_script)
+        self.assertIn(".deck-build-check", stylesheet)
+
     def test_chat_model_picker_defaults_to_gpt_5_6_luna(self):
         app_script = (web.ROOT / "web" / "app.js").read_text(encoding="utf-8")
 
