@@ -420,6 +420,18 @@ function deckCardMatchesColor(card, color) {
   if (color === 'colorless') return colors.length === 0;
   return colors.includes(color);
 }
+function deckCardColorGroup(card) {
+  const colors = [...new Set(list(card.colors).map(value => value.toUpperCase()).filter(value => 'WUBRG'.includes(value)))];
+  if (!colors.length) return 'Colorless';
+  if (colors.length > 1) return 'Multicolor';
+  return ({W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green'})[colors[0]];
+}
+function renderAvailableDeckCard(card, format) {
+  const remaining = Math.max(0, maxCopies(card, format) - ownedInDeck(card.name));
+  const commanderButton = format === 'commander' && card.commanderCandidate ? `<button data-add="commanders" data-card="${escapeHtml(card.name)}" ${remaining ? '' : 'disabled'} title="Add commander">C</button>` : '';
+  const thumb = card.imageUrl ? `<button class="deck-card-art" type="button" data-preview-index="${card.index}" aria-label="View ${escapeHtml(card.name)}"><img class="deck-card-thumb" src="${escapeHtml(card.imageUrl)}" alt="" loading="lazy"></button>` : '<span class="deck-card-thumb"></span>';
+  return `<div class="deck-card-row">${thumb}<span><b>${escapeHtml(card.name)}</b><small>${escapeHtml(card.typeLine)} · ${remaining}/${availableToCurrentDeck(card)} available</small></span><span class="deck-adds">${commanderButton}<button data-add="main" data-card="${escapeHtml(card.name)}" ${remaining ? '' : 'disabled'} title="Add to main">+</button>${format !== 'commander' ? `<button data-add="sideboard" data-card="${escapeHtml(card.name)}" ${remaining ? '' : 'disabled'} title="Add to sideboard">S</button>` : ''}</span></div>`;
+}
 function availableToCurrentDeck(card) {
   const owned = Number(card.availability?.totalOwned ?? card.quantity) || 0;
   let reserved = Number(card.availability?.reserved || 0);
@@ -658,13 +670,18 @@ function renderDeckBuilder() {
   const query = normalize($('#deck-search').value);
   const color = $('#deck-color-filter').value;
   const available = scanned ? [] : state.all.filter(card => legalForFormat(card, format)
-    && (!query || card._search.includes(query)) && deckCardMatchesColor(card, color)).slice(0, 150);
-  $('#deck-card-list').innerHTML = available.map(card => {
-    const remaining = Math.max(0, maxCopies(card, format) - ownedInDeck(card.name));
-    const commanderButton = format === 'commander' && card.commanderCandidate ? `<button data-add="commanders" data-card="${escapeHtml(card.name)}" ${remaining ? '' : 'disabled'} title="Add commander">C</button>` : '';
-    const thumb = card.imageUrl ? `<button class="deck-card-art" type="button" data-preview-index="${card.index}" aria-label="View ${escapeHtml(card.name)}"><img class="deck-card-thumb" src="${escapeHtml(card.imageUrl)}" alt="" loading="lazy"></button>` : '<span class="deck-card-thumb"></span>';
-    return `<div class="deck-card-row">${thumb}<span><b>${escapeHtml(card.name)}</b><small>${escapeHtml(card.typeLine)} · ${remaining}/${availableToCurrentDeck(card)} available</small></span><span class="deck-adds">${commanderButton}<button data-add="main" data-card="${escapeHtml(card.name)}" ${remaining ? '' : 'disabled'} title="Add to main">+</button>${format !== 'commander' ? `<button data-add="sideboard" data-card="${escapeHtml(card.name)}" ${remaining ? '' : 'disabled'} title="Add to sideboard">S</button>` : ''}</span></div>`;
-  }).join('') || '<p class="muted">No owned legal cards match.</p>';
+    && (!query || card._search.includes(query)) && deckCardMatchesColor(card, color));
+  const cardList = $('#deck-card-list');
+  if (!available.length) {
+    cardList.innerHTML = '<p class="muted">No owned legal cards match.</p>';
+  } else {
+    const colorOrder = ['White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless'];
+    const groups = new Map(colorOrder.map(name => [name, []]));
+    for (const card of available) groups.get(deckCardColorGroup(card)).push(card);
+    cardList.innerHTML = colorOrder.filter(name => groups.get(name).length).map(name =>
+      `<section class="deck-color-group"><h3>${name}<span>${groups.get(name).length} cards</span></h3>${groups.get(name).map(card => renderAvailableDeckCard(card, format)).join('')}</section>`
+    ).join('');
+  }
   document.querySelectorAll('[data-deck-section]').forEach(container => {
     const section = container.dataset.deckSection;
     renderDeckSection(container, section);
@@ -698,7 +715,7 @@ function renderBuildDeckProgress() {
   progress.textContent = `${done} of ${total} cards collected. Each checkbox marks all copies of that card as collected.`;
   mtgprintButton.hidden = false;
   mtgprintButton.disabled = remaining === 0;
-  mtgprintButton.textContent = remaining ? `Choose printings in MTGPrint · ${remaining} remaining` : 'All cards marked collected';
+  mtgprintButton.textContent = remaining ? `View cards to print · ${remaining} remaining` : 'All cards marked collected';
 }
 async function openRemainingCardsInMtgPrint() {
   if (!state.deckInfo || !state.buildMode) return;
@@ -718,25 +735,29 @@ async function openRemainingCardsInMtgPrint() {
     $('#deck-status').textContent = 'All cards in this deck are marked collected.';
     return;
   }
-  const printTab = window.open('https://mtgprint.net/', '_blank');
-  if (printTab) printTab.opener = null;
+  $('#proxy-print-list').value = lines.join('\n');
+  $('#proxy-print-summary').textContent = `${copies} proxy copies across ${lines.length} card names are not marked collected.`;
+  $('#proxy-print-status').textContent = '';
+  $('#proxy-print-dialog').showModal();
+  $('#proxy-print-list').focus();
+}
+async function copyProxyPrintList() {
+  const field = $('#proxy-print-list');
   try {
-    const text = lines.join('\n');
-    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
-    else {
-      const field = document.createElement('textarea');
-      field.value = text; field.setAttribute('readonly', '');
-      field.style.position = 'fixed'; field.style.opacity = '0'; document.body.append(field);
-      field.select();
-      const copied = document.execCommand('copy'); field.remove();
-      if (!copied) throw new Error('Clipboard access is unavailable in this browser.');
-    }
-    $('#deck-status').className = 'deck-status success';
-    $('#deck-status').textContent = `${copies} proxy copies (${lines.length} card names) copied. Paste the list into MTGPrint and choose the print art for each card.${printTab ? '' : ' If the tab was blocked, open mtgprint.net.'}`;
-  } catch (error) {
-    $('#deck-status').className = 'deck-status error';
-    $('#deck-status').textContent = `MTGPrint opened, but the list could not be copied. Download the deck export and paste these unchecked cards manually. ${error.message}`;
+    await navigator.clipboard.writeText(field.value);
+    $('#proxy-print-status').className = 'deck-status success';
+    $('#proxy-print-status').textContent = 'Card list copied. Paste it into MTGPrint to choose the artwork.';
+  } catch {
+    field.focus(); field.select();
+    $('#proxy-print-status').className = 'deck-status';
+    $('#proxy-print-status').textContent = 'Clipboard access is blocked. The list is selected so you can copy it with Ctrl+C.';
   }
+}
+function downloadProxyPrintList() {
+  const blob = new Blob([$('#proxy-print-list').value + '\n'], {type: 'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a'); link.href = url; link.download = `${state.deckInfo?.name || 'deck'}-proxy-list.txt`;
+  document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
 }
 function updateUnownedCsvButton() {
   const button = $('#download-unowned-csv');
@@ -1104,6 +1125,9 @@ $('.deck-list-panel').addEventListener('click', event => { const add = event.tar
 $('.deck-list-panel').addEventListener('change', event => { const checkbox = event.target.closest('[data-build-card]'); if (checkbox) setBuildEntryChecked(checkbox.dataset.buildSection, checkbox.dataset.buildCard, checkbox.checked); });
 $('#build-deck-mode').addEventListener('click', () => { state.buildMode = !state.buildMode; renderDeckBuilder(); });
 $('#mtgprint-remaining-cards').addEventListener('click', openRemainingCardsInMtgPrint);
+$('#close-proxy-print').addEventListener('click', () => $('#proxy-print-dialog').close());
+$('#copy-proxy-list').addEventListener('click', copyProxyPrintList);
+$('#download-proxy-list').addEventListener('click', downloadProxyPrintList);
 $('#decks-view').addEventListener('click', event => {
   const preview = event.target.closest('[data-preview-index]');
   if (preview) openCard(Number(preview.dataset.previewIndex));

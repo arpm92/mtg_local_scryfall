@@ -151,6 +151,10 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn("openRemainingCardsInMtgPrint", app_script)
         self.assertIn("checks[buildEntryKey(section, name)]", app_script)
         self.assertIn("lines.join('\\n')", app_script)
+        self.assertIn('id="proxy-print-dialog"', index)
+        self.assertIn('id="proxy-print-list"', index)
+        self.assertIn("function copyProxyPrintList()", app_script)
+        self.assertIn("function downloadProxyPrintList()", app_script)
 
     def test_validation_results_render_as_card_note_location_table(self):
         app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
@@ -446,6 +450,15 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn("if (color === 'multicolor') return colors.length > 1", app_script)
         self.assertIn("if (color === 'colorless') return colors.length === 0", app_script)
         self.assertIn("$('#deck-color-filter').addEventListener('change', renderDeckBuilder)", app_script)
+
+    def test_deck_builder_groups_available_cards_by_color(self):
+        app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
+        stylesheet = (Path(web.ROOT) / "web" / "styles.css").read_text(encoding="utf-8")
+
+        self.assertIn("function deckCardColorGroup(card)", app_script)
+        self.assertIn("const colorOrder = ['White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless']", app_script)
+        self.assertIn('class="deck-color-group"', app_script)
+        self.assertIn(".deck-color-group h3", stylesheet)
 
     def test_deck_submission_preserves_front_card_only_when_it_is_in_the_deck(self):
         deck = web.deck_from_submission({

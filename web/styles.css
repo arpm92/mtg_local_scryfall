@@ -244,6 +244,9 @@ kbd { color: var(--muted); border: 1px solid var(--line); border-radius: 4px; pa
 .deck-workspace-scanned .deck-list-panel { grid-column: 1 / -1; min-width: 0; width: 100%; }
 .available-cards, .deck-list-panel { padding: 14px; min-height: 550px; }
 .deck-card-list { max-height: 650px; margin-top: 10px; overflow: auto; }
+.deck-color-group { margin: 0 0 12px; }
+.deck-color-group h3 { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; margin: 0; padding: 8px 7px; color: var(--accent-2); background: var(--surface); border-bottom: 1px solid var(--line); font-size: 13px; }
+.deck-color-group h3 span { color: var(--muted); font-size: 11px; font-weight: 500; }
 .deck-card-row, .deck-entry { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 7px 4px; border-bottom: 1px solid var(--line); }
 .deck-card-row small { display: block; color: var(--muted); }
 .deck-card-thumb { width: 38px; aspect-ratio: 488/680; object-fit: cover; border-radius: 3px; background: #0c0e11; }
@@ -480,6 +483,14 @@ dialog::backdrop { background: #050608d9; backdrop-filter: blur(4px); }
 .legality-dialog-content { display: grid; gap: 10px; padding: 30px; }
 .legality-dialog-content > .eyebrow, .legality-dialog-content > h2, .legality-dialog-content > p { margin: 0; }
 .legality-dialog-content h2 { padding-right: 38px; font: 700 27px Georgia, serif; }
+.proxy-print-dialog { width: min(600px, calc(100% - 28px)); }
+.proxy-print-content { display: grid; gap: 12px; padding: 28px; }
+.proxy-print-content > .eyebrow, .proxy-print-content > h2, .proxy-print-content > p { margin: 0; }
+.proxy-print-content h2 { padding-right: 38px; font: 700 27px Georgia, serif; }
+.proxy-print-content label { color: var(--muted); font-size: 13px; }
+.proxy-print-content textarea { width: 100%; min-height: 220px; padding: 12px; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; font: 13px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+.proxy-print-content .import-actions { flex-wrap: wrap; }
+.proxy-print-content a.subtle-button { display: inline-flex; align-items: center; text-decoration: none; }
 .legality-dialog-content > div h3 { margin: 14px 0 6px; color: var(--accent-2); font-size: 14px; }
 .legality-table-wrap { max-height: min(48vh, 420px); overflow: auto; border: 1px solid var(--line); border-radius: 7px; }
 .legality-table { width: 100%; border-collapse: collapse; font-size: 13px; }
