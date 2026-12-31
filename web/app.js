@@ -459,10 +459,6 @@ function removeFromDeck(name, section) {
   if (state.deckFrontCard === name && !ownedInDeck(name)) state.deckFrontCard = '';
   renderDeckBuilder();
 }
-function deckCategory(card) {
-  const type = card?.typeLine || '';
-  return ['Land', 'Creature', 'Planeswalker', 'Battle', 'Artifact', 'Enchantment', 'Instant', 'Sorcery'].find(item => type.includes(item)) || 'Other';
-}
 function deckCardForDisplay(name) {
   return state.all.find(item => item.name === name) || state.deckInfo?.display_cards?.[name] || null;
 }
@@ -503,15 +499,20 @@ function deckVisualCard(name, count, section) {
 function renderDeckSection(container, section) {
   const entries = Object.entries(state.deck[section]).map(([name, count]) => ({name, count, card: deckCardForDisplay(name)}));
   if (!entries.length) { container.innerHTML = '<p class="muted">No cards in this section.</p>'; return; }
+  const colorOrder = ['White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless'];
   const groups = new Map();
-  entries.sort((a,b) => (a.card?.manaValue || 0) - (b.card?.manaValue || 0) || a.name.localeCompare(b.name)).forEach(entry => {
-    const category = section === 'commanders' ? 'Commander' : deckCategory(entry.card);
+  entries.sort((a,b) => {
+    const colorCompare = colorOrder.indexOf(deckCardColorGroup(a.card)) - colorOrder.indexOf(deckCardColorGroup(b.card));
+    return (section === 'commanders' ? 0 : colorCompare)
+      || (a.card?.manaValue || 0) - (b.card?.manaValue || 0) || a.name.localeCompare(b.name);
+  }).forEach(entry => {
+    const category = section === 'commanders' ? 'Commander' : deckCardColorGroup(entry.card);
     if (!groups.has(category)) groups.set(category, []); groups.get(category).push(entry);
   });
-  const order = ['Commander','Creature','Planeswalker','Battle','Artifact','Enchantment','Instant','Sorcery','Land','Other'];
+  const order = section === 'commanders' ? ['Commander'] : colorOrder;
   container.innerHTML = [...groups.entries()].sort((a,b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([category, cards]) => {
     const total = cards.reduce((sum, entry) => sum + entry.count, 0);
-    return `<section class="deck-category"><h3 class="deck-category-heading"><span>${category}</span><span>${total} card${total === 1 ? '' : 's'}</span></h3><div class="deck-visual-grid ${state.deckView === 'list' ? 'deck-list-view' : ''}">${cards.map(entry => deckVisualCard(entry.name, entry.count, section)).join('')}</div></section>`;
+    return `<section class="deck-category deck-color-category"><h3 class="deck-category-heading deck-color-category-heading"><span>${category}</span><span>${total} card${total === 1 ? '' : 's'}</span></h3><div class="deck-visual-grid ${state.deckView === 'list' ? 'deck-list-view' : ''}">${cards.map(entry => deckVisualCard(entry.name, entry.count, section)).join('')}</div></section>`;
   }).join('');
 }
 function requiredTokens() {
