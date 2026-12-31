@@ -138,6 +138,8 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn('id="save-deck"', index)
         self.assertIn('id="deck-validation"', index)
         self.assertIn("allocation_report", app_script)
+        self.assertIn("data-built-deck", app_script)
+        self.assertIn("/api/decks/built", app_script)
 
     def test_validation_results_render_as_card_note_location_table(self):
         app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
@@ -249,7 +251,7 @@ class CollectionWebTests(unittest.TestCase):
         self.assertEqual(result["allocation_report"], [{
             "card_name": "Owned Common Creature", "needed": 2, "owned": 2,
             "reserved_elsewhere": 1, "available": 1, "shortage": 1,
-            "locations": [{"deck": "Shang-Chi counters", "copies": 1}],
+            "locations": [{"deck": "Shang-Chi counters", "copies": 1, "built_with_cards": False}],
         }])
 
     def test_proposed_deck_keeps_format_validity_separate_from_owned_quantity(self):
@@ -518,7 +520,7 @@ class CollectionWebTests(unittest.TestCase):
         deck = {"name": "Green counters", "format": "pauper",
                 "main": {"Owned Common Creature": 2, "Forest": 58},
                 "sideboard": {}, "commanders": {}}
-        other = {"name": "Second deck", "format": "legacy",
+        other = {"name": "Second deck", "format": "legacy", "built_with_cards": True,
                  "main": {"Owned Common Creature": 1, "Forest": 59},
                  "sideboard": {}, "commanders": {}}
 
@@ -530,7 +532,7 @@ class CollectionWebTests(unittest.TestCase):
         self.assertEqual(row["available"], 2)
         self.assertEqual(row["current_deck_copies"], 2)
         self.assertEqual(row["current_deck_name"], "Green counters")
-        self.assertEqual(row["locations"], [{"deck": "Second deck", "copies": 1}])
+        self.assertEqual(row["locations"], [{"deck": "Second deck", "copies": 1, "built_with_cards": True}])
 
     def test_validate_deck_endpoint_is_read_only_and_returns_allocation_locations(self):
         architect = web.load_architect()
@@ -607,7 +609,7 @@ class CollectionWebTests(unittest.TestCase):
                 self.assertEqual(result["deck"]["ownership_mode"], "proposal")
                 self.assertFalse(result["validation"]["collection_complete"])
                 self.assertEqual(result["validation"]["allocation_report"][0]["locations"], [
-                    {"deck": "Shang-Chi counters", "copies": 1}
+                    {"deck": "Shang-Chi counters", "copies": 1, "built_with_cards": False}
                 ])
                 self.assertTrue((self.root / "outputs" / "pauper").exists())
             finally:
@@ -1043,6 +1045,53 @@ class CollectionWebTests(unittest.TestCase):
                 self.assertEqual(saved["colors"], ["G"])
                 saved_file = next((self.root / "outputs" / "pauper").glob("*.json"))
                 self.assertEqual(json.loads(saved_file.read_text(encoding="utf-8"))["report"], report)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
+    def test_saved_deck_can_toggle_and_persist_physical_build_status(self):
+        csv_path = self.root / "collection.csv"
+        csv_path.write_text("Name,Quantity\nAbrade,4\n", encoding="utf-8-sig")
+        cache = self.root / "cache"
+        cache.mkdir()
+        bulk = cache / "oracle_cards.json"
+        bulk.write_text(json.dumps([{
+            "name": "Abrade", "oracle_id": "oracle-abrade", "id": "printing-abrade",
+            "mana_cost": "{R}", "cmc": 1, "colors": ["R"], "color_identity": ["R"],
+            "type_line": "Instant", "oracle_text": "Destroy target artifact or deal 3 damage.",
+            "legalities": {"pauper": "legal"},
+        }]), encoding="utf-8")
+        database = CollectionDatabase(self.root / "outputs" / "mtg_collection.sqlite3")
+        database.initialize(base_rows=web.read_csv(csv_path)[1])
+        database.save_deck({
+            "name": "Red practice list", "format": "pauper", "main": {"Abrade": 4},
+            "sideboard": {}, "commanders": {},
+            "report": {"primary_objective": "Use cheap red interaction."},
+        })
+        payload = web.load_collection(csv_path, cache)
+        architect = web.load_architect()
+
+        with patch.object(web, "ROOT", self.root):
+            server = ThreadingHTTPServer(("127.0.0.1", 0), web.make_handler(
+                payload, architect=architect, engine_cards=architect.load_collection(csv_path, bulk),
+                import_store=database, collection_database=database,
+                collection_csv=csv_path, bulk_path=bulk, cache_dir=cache,
+            ))
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                request = Request(
+                    "http://127.0.0.1:{}/api/decks/built".format(server.server_port),
+                    data=json.dumps({"name": "Red practice list", "format": "pauper", "built": True}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urlopen(request) as response:
+                    result = json.loads(response.read())
+                self.assertTrue(result["built"])
+                with urlopen("http://127.0.0.1:{}/api/decks".format(server.server_port)) as response:
+                    saved = json.loads(response.read())
+                self.assertTrue(saved[0]["built_with_cards"])
             finally:
                 server.shutdown()
                 server.server_close()

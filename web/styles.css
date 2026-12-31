@@ -104,9 +104,11 @@ kbd { color: var(--muted); border: 1px solid var(--line); border-radius: 4px; pa
 .deck-library, .deck-editor, .available-cards, .deck-list-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .deck-library { padding: 16px; }
 .deck-library h2, .available-cards h2, .deck-section h2 { margin: 0 0 12px; font-size: 15px; }
-.saved-deck-row { display: grid; grid-template-columns: 1fr auto; gap: 5px; margin-bottom: 7px; }
+.saved-deck-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 5px; align-items: stretch; margin-bottom: 7px; }
 .saved-deck { width: 100%; padding: 9px; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; text-align: left; }
 .saved-deck small { display: block; color: var(--muted); text-transform: capitalize; }
+.saved-deck-built-toggle { display: flex; align-items: center; gap: 4px; padding: 0 6px; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; font-size: 10px; white-space: nowrap; }
+.saved-deck-built-toggle input { margin: 0; accent-color: #83dfa1; }
 .saved-deck-format-section { margin: 0 0 9px; padding: 7px; background: #11151a; border: 1px solid var(--line); border-radius: 8px; }
 .saved-deck-format-section summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 3px 8px; color: var(--accent); font-size: 12px; font-weight: 800; cursor: pointer; }
 .saved-deck-format-section summary span { min-width: 22px; padding: 2px 6px; color: var(--muted); background: var(--surface-2); border-radius: 999px; text-align: center; font-size: 11px; }
@@ -158,6 +160,7 @@ kbd { color: var(--muted); border: 1px solid var(--line); border-radius: 4px; pa
 .validation-results-table .validation-row-error td:nth-child(2) { color: #ffd2ce; }
 .validation-location { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 5px; margin: 0 5px 5px 0; padding: 4px 7px; color: #e4e8ee; background: #202832; border: 1px solid #343e4a; border-radius: 5px; font-size: 12px; }
 .validation-location b { color: var(--accent-2); white-space: nowrap; }
+.validation-location small { color: var(--muted); }
 .validation-empty, .validation-no-issues { color: var(--muted); font-style: italic; }
 .validation-results-table .validation-no-issues { padding: 15px; text-align: center; }
 .deck-validation [hidden] { display: none !important; }
@@ -428,6 +431,9 @@ dialog::backdrop { background: #050608d9; backdrop-filter: blur(4px); }
 .card-availability ul { display: grid; gap: 4px; margin: 9px 0 0; padding: 0; list-style: none; }
 .card-availability li { display: flex; justify-content: space-between; gap: 8px; padding-top: 5px; border-top: 1px solid var(--line); font-size: 12px; }
 .card-availability li b { color: var(--accent-2); white-space: nowrap; }
+.deck-physical-status { display: block; margin-top: 2px; font-size: 10px; }
+.deck-physical-status.is-built { color: #83dfa1; }
+.deck-physical-status.is-digital { color: var(--muted); }
 .card-sources { margin: 20px 0; padding: 12px; background: #11151a; border: 1px solid var(--line); border-radius: 8px; }
 .card-sources h3 { margin: 0 0 7px; color: var(--accent-2); font-size: 14px; }
 .card-sources ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }

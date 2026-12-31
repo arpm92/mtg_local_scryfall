@@ -517,6 +517,18 @@ class CollectionImportStore:
             return [entry["deck"] for entry in self._load()["imports"]
                     if entry.get("mode") == "deck" and isinstance(entry.get("deck"), dict)]
 
+    def set_scanned_deck_built(self, deck_name, built):
+        wanted = str(deck_name or "").strip().casefold()
+        with _STORE_LOCK:
+            ledger = self._load()
+            for entry in ledger["imports"]:
+                deck = entry.get("deck")
+                if isinstance(deck, dict) and str(deck.get("name") or "").strip().casefold() == wanted:
+                    deck["built_with_cards"] = bool(built)
+                    self._write(ledger)
+                    return deck
+        raise LookupError("Scanned deck not found.")
+
     def remove_scanned_deck(self, deck_name):
         """Remove a scan's reservation while keeping its cards in the collection."""
         wanted = str(deck_name or "").strip().casefold()

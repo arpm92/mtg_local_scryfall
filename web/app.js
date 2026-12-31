@@ -209,7 +209,7 @@ function openCard(index) {
     : '';
   const tags = [card.rarity, card.foil, card.language, `MV ${card.manaValue}`, card.commander === 'legal' ? 'Commander legal' : 'Not Commander legal'].filter(Boolean);
   const availability = card.availability || {totalOwned: card.quantity, reserved: 0, available: card.quantity, shortage: 0, reservedByDeck: []};
-  const reservations = availability.reservedByDeck.map(item => `<li><span>${escapeHtml(item.name)}</span><b>${item.quantity} reserved</b></li>`).join('');
+  const reservations = availability.reservedByDeck.map(item => `<li><span>${escapeHtml(item.name)}<small class="deck-physical-status ${item.builtWithCards ? 'is-built' : 'is-digital'}">${item.builtWithCards ? 'Built with physical cards' : 'Digital decklist'}</small></span><b>${item.quantity} reserved</b></li>`).join('');
   const availabilityView = `<section class="card-availability"><h3>Copy availability</h3><p><strong>${availability.available}</strong> available · ${availability.reserved} reserved · ${availability.totalOwned} owned</p>${availability.shortage ? `<p class="availability-warning">${availability.shortage} more reserved than owned</p>` : ''}${reservations ? `<ul>${reservations}</ul>` : '<p class="muted">No saved deck reserves this card.</p>'}</section>`;
   const sourceRows = (card.sources || []).map(source => {
     const typeLabel = source.sourceType === 'deck' ? 'Deck scan' : source.sourceType === 'collection' ? 'Collection file' : source.sourceType === 'bulk' ? 'Bulk update' : source.sourceType === 'new_set' ? 'New set' : 'Import';
@@ -726,9 +726,9 @@ function renderDeckValidation(validation) {
   const cardKey = value => String(value).toLocaleLowerCase().replace(/\s+/g, ' ').trim();
   const locationMarkup = (item) => {
     const locations = [...(item.locations || [])];
-    if (item.current_deck_copies) locations.unshift({deck: `${item.current_deck_name} · this deck`, copies: item.current_deck_copies});
+    if (item.current_deck_copies) locations.unshift({deck: `${item.current_deck_name} · this deck`, copies: item.current_deck_copies, built_with_cards: Boolean(state.deckInfo?.built_with_cards)});
     return locations.length
-      ? locations.map(location => `<span class="validation-location">${escapeHtml(location.deck)} <b>×${location.copies}</b></span>`).join('')
+      ? locations.map(location => `<span class="validation-location">${escapeHtml(location.deck)} <small>${location.built_with_cards ? 'Physical' : 'Digital'}</small><b>×${location.copies}</b></span>`).join('')
       : '<span class="validation-empty">No deck location recorded</span>';
   };
   for (const item of report) {
@@ -894,7 +894,8 @@ function renderSavedDecks() {
     const formatText = deck.format === 'scanned'
       ? `Scan · fits: ${(deck.compatible_formats || []).map(name => name[0].toUpperCase() + name.slice(1)).join(', ') || 'choose a format to validate'}`
       : `Saved as ${escapeHtml(deck.format)}`;
-    return `<div class="saved-deck-row"><button class="saved-deck" data-saved="${index}">${escapeHtml(deck.name)}<small>${formatText} · ${validation} · ${primer}</small></button><button class="delete-deck" type="button" data-delete-deck="${index}" aria-label="Delete ${escapeHtml(deck.name)}" title="Delete deck">×</button></div>`;
+    const built = Boolean(deck.built_with_cards);
+    return `<div class="saved-deck-row"><button class="saved-deck" data-saved="${index}">${escapeHtml(deck.name)}<small>${built ? 'Physical deck' : 'Digital list'} · ${formatText} · ${validation} · ${primer}</small></button><label class="saved-deck-built-toggle" title="Mark this deck as assembled with physical cards"><input type="checkbox" data-built-deck="${index}" aria-label="Mark ${escapeHtml(deck.name)} as built with physical cards" ${built ? 'checked' : ''}><span>Built</span></label><button class="delete-deck" type="button" data-delete-deck="${index}" aria-label="Delete ${escapeHtml(deck.name)}" title="Delete deck">×</button></div>`;
   };
   const sections = formats.map(([format, label]) => {
     const matches = state.savedDecks.map((deck, index) => ({deck, index}))
@@ -930,6 +931,30 @@ async function deleteDeck(index) {
     : result.retained_sources?.length
       ? `Deleted “${deck.name}”. An archive copy is in outputs/.trash; the app could not remove the original export because of file permissions.`
       : `Deleted “${deck.name}”. Files moved to outputs/.trash.`;
+}
+async function setDeckBuilt(index, built) {
+  const deck = state.savedDecks[index]; if (!deck) return;
+  const checkbox = document.querySelector(`[data-built-deck="${index}"]`);
+  if (checkbox) checkbox.disabled = true;
+  try {
+    const response = await fetch('/api/decks/built', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name: deck.name, format: deck.format, built})
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Could not update the deck built status.');
+    state.savedDecks[index] = result.deck;
+    await reloadCollection();
+    renderSavedDecks(); renderDeckBuilder();
+    $('#deck-status').className = 'deck-status success';
+    $('#deck-status').textContent = built
+      ? `“${deck.name}” marked as built with physical cards.`
+      : `“${deck.name}” marked as a digital decklist.`;
+  } catch (error) {
+    if (checkbox) { checkbox.checked = !built; checkbox.disabled = false; }
+    $('#deck-status').className = 'deck-status error';
+    $('#deck-status').textContent = error.message;
+  }
 }
 async function validateDeck() {
   clearDeckValidation();
@@ -1302,6 +1327,7 @@ $('#close-simulation').addEventListener('click', () => simulationDialog.close())
 $('#cancel-simulation').addEventListener('click', () => simulationDialog.close());
 $('#simulation-form').addEventListener('submit', startSimulation);
 $('#saved-decks').addEventListener('click', event => { const remove = event.target.closest('[data-delete-deck]'); const button = event.target.closest('[data-saved]'); if (remove) deleteDeck(Number(remove.dataset.deleteDeck)); else if (button) loadSavedDeck(state.savedDecks[Number(button.dataset.saved)]); });
+$('#saved-decks').addEventListener('change', event => { const checkbox = event.target.closest('[data-built-deck]'); if (checkbox) setDeckBuilt(Number(checkbox.dataset.builtDeck), checkbox.checked); });
 function renderChat() {
   const log = $('#chat-messages');
   const draftStatus = deck => !deck.validation ? 'Draft'

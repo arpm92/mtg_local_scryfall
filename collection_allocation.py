@@ -42,6 +42,7 @@ def summarize_allocations(cards, decks):
             owned[key] += _positive_count(card.get("quantity", 0))
 
     reservations = defaultdict(lambda: defaultdict(int))
+    built_by_deck = {}
     for deck in decks or ():
         if not isinstance(deck, Mapping):
             continue
@@ -57,6 +58,7 @@ def summarize_allocations(cards, decks):
                 count = _positive_count(raw_count)
                 if key and count:
                     reservations[key][deck_name] += count
+                    built_by_deck[(key, deck_name)] = bool(deck.get("built_with_cards"))
 
     result = {}
     for key in set(owned) | set(reservations):
@@ -69,8 +71,9 @@ def summarize_allocations(cards, decks):
             "available": max(0, total_owned - total_reserved),
             "shortage": max(0, total_reserved - total_owned),
             "reservedByDeck": [
-                {"name": name, "quantity": quantity}
-                for name, quantity in by_deck.items()
+                {"name": name, "quantity": by_deck.get(name, 0),
+                 "builtWithCards": built_by_deck.get((key, name), False)}
+                for name in by_deck
             ],
         }
     return result

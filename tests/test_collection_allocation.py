@@ -20,8 +20,8 @@ class CollectionAllocationTests(unittest.TestCase):
             "available": 0,
             "shortage": 0,
             "reservedByDeck": [
-                {"name": "Standard Heroes", "quantity": 3},
-                {"name": "Commander", "quantity": 1},
+                {"name": "Standard Heroes", "quantity": 3, "builtWithCards": False},
+                {"name": "Commander", "quantity": 1, "builtWithCards": False},
             ],
         })
         self.assertEqual(cards[0]["quantity"], 4, "input collection rows must not be mutated")
@@ -53,6 +53,17 @@ class CollectionAllocationTests(unittest.TestCase):
 
         self.assertEqual(result[0]["availability"]["available"], 2)
         self.assertEqual(result[0]["availability"]["reserved"], 0)
+
+    def test_availability_marks_which_saved_deck_is_physically_built(self):
+        result = annotate_card_availability(
+            [{"name": "Abrade", "quantity": 4}],
+            [{"name": "Red paper deck", "built_with_cards": True,
+              "main": {"Abrade": 2}}],
+        )
+
+        self.assertEqual(result[0]["availability"]["reservedByDeck"], [
+            {"name": "Red paper deck", "quantity": 2, "builtWithCards": True},
+        ])
 
 
 if __name__ == "__main__":

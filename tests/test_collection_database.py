@@ -75,6 +75,34 @@ class CollectionDatabaseTests(unittest.TestCase):
         self.assertEqual(database.decks(), [deck])
         self.assertEqual(database.stats(), {"rows": 1, "cards": 1, "copies": 3})
 
+    def test_built_deck_status_persists_in_sqlite(self):
+        database = CollectionDatabase(self.db_path)
+        database.initialize()
+        database.save_deck({
+            "name": "Physical Pauper", "format": "pauper", "main": {"Abrade": 4},
+            "sideboard": {}, "commanders": {},
+        })
+
+        deck = CollectionDatabase(self.db_path).decks()[0]
+        deck["built_with_cards"] = True
+        database.save_deck(deck)
+
+        self.assertTrue(CollectionDatabase(self.db_path).decks()[0]["built_with_cards"])
+
+    def test_built_status_persists_for_scanned_decks(self):
+        database = CollectionDatabase(self.db_path)
+        database.initialize()
+        database.add({
+            "mode": "deck", "deck_name": "Friday pile", "sha256": "scan-hash",
+            "summary": {"rows": 1, "copies": 1, "matched_rows": 1, "unmatched_rows": 0},
+            "rows": [{"Name": "Abrade", "Quantity": "1"}],
+            "deck": {"name": "Friday pile", "format": "scanned", "main": {"Abrade": 1}},
+        })
+
+        database.set_scanned_deck_built("Friday pile", True)
+
+        self.assertTrue(database.get_scanned_decks()[0]["built_with_cards"])
+
     def test_import_add_is_idempotent_and_undo_preserves_base_copies(self):
         base = [{"Name": "Abrade", "Quantity": "2", "Scryfall Oracle ID": "oracle-a",
                  "Scryfall ID": "printing-a"}]

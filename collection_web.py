@@ -294,7 +294,8 @@ def validate_deck_allocations(deck, cards, existing_decks, architect):
         owned = int(availability.get("totalOwned", card.get("quantity", 0)) or 0)
         locations = [
             {"deck": str(item.get("name") or "Unnamed deck"),
-             "copies": int(item.get("quantity", 0) or 0)}
+             "copies": int(item.get("quantity", 0) or 0),
+             "built_with_cards": bool(item.get("builtWithCards"))}
             for item in availability.get("reservedByDeck", [])
             if int(item.get("quantity", 0) or 0) > 0
         ]
@@ -976,6 +977,7 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
             if not self.authorized():
                 return
             if path not in ("/api/decks", "/api/decks/validate", "/api/decks/analysis",
+                            "/api/decks/built",
                             "/api/chat", "/api/import", "/api/import/undo", "/api/simulations"):
                 self.send_error(404, "Not found")
                 return
@@ -984,6 +986,7 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                 limits = {"/api/chat": 200_000, "/api/decks": 2_000_000,
                           "/api/decks/validate": 2_000_000,
                           "/api/decks/analysis": 2_000_000,
+                          "/api/decks/built": 10_000,
                           "/api/import": 20_000_000, "/api/import/undo": 10_000,
                           "/api/simulations": 100_000}
                 if length <= 0 or length > limits[path]:
@@ -999,6 +1002,32 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                         "mode": result["mode"], "addedCopies": result["added_copies"],
                         "message": "The latest import was reversed. Original collection rows were retained.",
                     })
+                    return
+                if path == "/api/decks/built":
+                    name = str(submitted.get("name") or "").strip()
+                    format_name = str(submitted.get("format") or "").casefold()
+                    built = submitted.get("built")
+                    if not name or not isinstance(built, bool):
+                        raise ValueError("Choose a saved deck and set its built status.")
+                    deck = next((item for item in self.saved_decks()
+                                 if item.get("name") == name
+                                 and str(item.get("format") or "").casefold() == format_name), None)
+                    if not deck:
+                        self.send_json(404, {"error": "Saved deck not found."})
+                        return
+                    if format_name == "scanned":
+                        if not hasattr(import_store, "set_scanned_deck_built"):
+                            self.send_json(503, {"error": "Scanned deck status cannot be saved by this store."})
+                            return
+                        deck = import_store.set_scanned_deck_built(name, built)
+                    else:
+                        if not architect:
+                            self.send_json(503, {"error": "Deck architect is not configured."})
+                            return
+                        deck["built_with_cards"] = built
+                        self.save_deck_bundle(deck)
+                    self.refresh_collection()
+                    self.send_json(200, {"deck": deck, "built": built})
                     return
                 if path == "/api/decks/validate":
                     if not architect:

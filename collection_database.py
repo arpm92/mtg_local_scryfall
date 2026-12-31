@@ -602,6 +602,21 @@ class CollectionDatabase:
         with self._database() as db:
             return self.scanned_decks(db)
 
+    def set_scanned_deck_built(self, deck_name, built):
+        wanted = str(deck_name or "").strip().casefold()
+        with self._database() as db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute("""SELECT id, deck_json FROM import_batches WHERE mode='deck'
+                AND deck_json IS NOT NULL AND deck_removed=0 AND reversed_at IS NULL""").fetchall()
+            for row in rows:
+                deck = json.loads(row["deck_json"] or "{}")
+                if str(deck.get("name") or "").strip().casefold() == wanted:
+                    deck["built_with_cards"] = bool(built)
+                    db.execute("UPDATE import_batches SET deck_json=? WHERE id=?",
+                               (json.dumps(deck, ensure_ascii=False), row["id"]))
+                    return deck
+        raise LookupError("Scanned deck not found.")
+
     def remove_scanned_deck(self, deck_name):
         wanted = str(deck_name or "").strip().casefold()
         with self._database() as db:
