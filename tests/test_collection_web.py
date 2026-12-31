@@ -54,6 +54,8 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn("sourceFile: file.name", app_script)
         self.assertIn("storageLocation: $('#import-storage-location').value.trim()", app_script)
         self.assertIn("Where to find it", app_script)
+        self.assertIn("availability.builtDeckLocations", app_script)
+        self.assertIn("Assembled with physical cards", app_script)
 
     def test_deck_primer_displays_synergy_engine_details(self):
         app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")

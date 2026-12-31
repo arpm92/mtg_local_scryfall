@@ -19,6 +19,7 @@ class CollectionAllocationTests(unittest.TestCase):
             "reserved": 4,
             "available": 0,
             "shortage": 0,
+            "builtDeckLocations": [],
             "reservedByDeck": [
                 {"name": "Standard Heroes", "quantity": 3, "builtWithCards": False},
                 {"name": "Commander", "quantity": 1, "builtWithCards": False},
@@ -63,6 +64,25 @@ class CollectionAllocationTests(unittest.TestCase):
 
         self.assertEqual(result[0]["availability"]["reservedByDeck"], [
             {"name": "Red paper deck", "quantity": 2, "builtWithCards": True},
+        ])
+        self.assertEqual(result[0]["availability"]["builtDeckLocations"], [
+            {"name": "Red paper deck", "format": "", "quantity": 2, "builtWithCards": True},
+        ])
+
+    def test_built_proposal_deck_is_a_physical_location_without_reserving_copies(self):
+        result = annotate_card_availability(
+            [{"name": "Savage Beating", "quantity": 1}],
+            [{"name": "Cosmic Spider-Man Web of Fate", "format": "commander",
+              "ownership_mode": "proposal", "built_with_cards": True,
+              "main": {"Savage Beating": 1}}],
+        )
+
+        availability = result[0]["availability"]
+        self.assertEqual(availability["reserved"], 0)
+        self.assertEqual(availability["available"], 1)
+        self.assertEqual(availability["builtDeckLocations"], [
+            {"name": "Cosmic Spider-Man Web of Fate", "format": "commander",
+             "quantity": 1, "builtWithCards": True},
         ])
 
 

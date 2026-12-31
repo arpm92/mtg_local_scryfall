@@ -43,12 +43,13 @@ def summarize_allocations(cards, decks):
 
     reservations = defaultdict(lambda: defaultdict(int))
     built_by_deck = {}
+    built_locations = defaultdict(lambda: defaultdict(int))
     for deck in decks or ():
         if not isinstance(deck, Mapping):
             continue
-        if deck.get("ownership_mode") == "proposal":
-            continue
         deck_name = str(deck.get("name") or "Unnamed deck")
+        deck_format = str(deck.get("format") or "")
+        built_with_cards = bool(deck.get("built_with_cards"))
         for section in SECTIONS:
             entries = deck.get(section) or {}
             if not isinstance(entries, Mapping):
@@ -57,8 +58,12 @@ def summarize_allocations(cards, decks):
                 key = _card_key(name)
                 count = _positive_count(raw_count)
                 if key and count:
-                    reservations[key][deck_name] += count
-                    built_by_deck[(key, deck_name)] = bool(deck.get("built_with_cards"))
+                    if built_with_cards:
+                        deck_key = (deck_name, deck_format)
+                        built_locations[key][deck_key] += count
+                    if deck.get("ownership_mode") != "proposal":
+                        reservations[key][deck_name] += count
+                        built_by_deck[(key, deck_name)] = built_with_cards
 
     result = {}
     for key in set(owned) | set(reservations):
@@ -70,6 +75,11 @@ def summarize_allocations(cards, decks):
             "reserved": total_reserved,
             "available": max(0, total_owned - total_reserved),
             "shortage": max(0, total_reserved - total_owned),
+            "builtDeckLocations": [
+                {"name": name, "format": deck_format,
+                 "quantity": quantity, "builtWithCards": True}
+                for (name, deck_format), quantity in built_locations.get(key, {}).items()
+            ],
             "reservedByDeck": [
                 {"name": name, "quantity": by_deck.get(name, 0),
                  "builtWithCards": built_by_deck.get((key, name), False)}
@@ -98,6 +108,7 @@ def annotate_card_availability(cards, decks):
             "reserved": 0,
             "available": 0,
             "shortage": 0,
+            "builtDeckLocations": [],
             "reservedByDeck": [],
         })
         result.append(copied)
