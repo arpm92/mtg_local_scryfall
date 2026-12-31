@@ -451,10 +451,6 @@ function deckFrontControl(name) {
 }
 function chooseDeckFront(name) {
   state.deckFrontCard = name && ownedInDeck(name) ? name : '';
-  renderDeckBuilder();
-  const current = deckCardForDisplay(name);
-  if (current?.index !== undefined) openCard(current.index);
-  else openDeckCatalogCard(name);
 }
 function deckOwnershipStatus(name, count) {
   const validation = state.deckValidation || state.deckInfo?.validation || {};

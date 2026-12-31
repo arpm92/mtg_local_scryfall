@@ -429,6 +429,7 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn("renderSavedDecks();\n  return data;", app_script)
         self.assertIn("deckFrontControl(card.name)", app_script)
         self.assertIn("Use as deck front", app_script)
+        self.assertIn("if (front) chooseDeckFront(front.checked ? front.dataset.deckFrontCard : '')", app_script)
         self.assertIn("mainNames.includes(deck.front_card)", app_script)
         self.assertIn("front_card: $('#deck-format').value === 'commander' ? '' : state.deckFrontCard", app_script)
 
