@@ -52,6 +52,17 @@ kbd { color: var(--muted); border: 1px solid var(--line); border-radius: 4px; pa
 .advanced-filter-grid { display: grid; grid-template-columns: repeat(3, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
 .advanced-filter-grid label { display: grid; gap: 4px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
 .advanced-filter-grid input { width: 100%; min-width: 0; padding: 9px 10px; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 14px; text-transform: none; }
+.mana-color-filter { min-width: 0; margin: 13px 0 0; padding: 0; border: 0; }
+.mana-color-filter legend { margin-bottom: 8px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.mana-color-options { display: flex; flex-wrap: wrap; gap: 7px; }
+.mana-color { display: grid; width: 38px; height: 38px; place-items: center; padding: 0; color: #18191c; background: #e8dfc7; border: 2px solid #fff4d5; border-radius: 50%; font-size: 14px; font-weight: 850; cursor: pointer; box-shadow: inset 0 0 0 2px #777; }
+.mana-color.blue { color: #f3f7ff; background: #245c99; border-color: #9dcafa; box-shadow: inset 0 0 0 2px #163a63; }
+.mana-color.black { color: #f4f1ed; background: #29262d; border-color: #aaa1ad; box-shadow: inset 0 0 0 2px #111014; }
+.mana-color.red { color: #fff3ef; background: #ac3d32; border-color: #f2a59a; box-shadow: inset 0 0 0 2px #742820; }
+.mana-color.green { color: #effbed; background: #377447; border-color: #a7d2a4; box-shadow: inset 0 0 0 2px #214a2d; }
+.mana-color[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 3px; transform: translateY(-1px); }
+.mana-color:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+#mana-color-help { margin: 8px 0 0; font-size: 12px; }
 .advanced-filters > p { margin: 10px 0 0; font-size: 12px; }
 .advanced-filters code { color: var(--accent-2); }
 .syntax-help { margin-top: 12px; color: var(--muted); font-size: 13px; }

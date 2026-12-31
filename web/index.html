@@ -65,6 +65,17 @@
           <label>Minimum mana value<input id="filter-mv-min" type="number" min="0" step="1" placeholder="Any"></label>
           <label>Maximum mana value<input id="filter-mv-max" type="number" min="0" step="1" placeholder="Any"></label>
         </div>
+        <fieldset class="mana-color-filter" aria-describedby="mana-color-help">
+          <legend>Card colors to include</legend>
+          <div class="mana-color-options">
+            <button type="button" class="mana-color white" data-mana-color="W" aria-label="White" aria-pressed="false">W</button>
+            <button type="button" class="mana-color blue" data-mana-color="U" aria-label="Blue" aria-pressed="false">U</button>
+            <button type="button" class="mana-color black" data-mana-color="B" aria-label="Black" aria-pressed="false">B</button>
+            <button type="button" class="mana-color red" data-mana-color="R" aria-label="Red" aria-pressed="false">R</button>
+            <button type="button" class="mana-color green" data-mana-color="G" aria-label="Green" aria-pressed="false">G</button>
+          </div>
+          <p id="mana-color-help">Selected colors are all required. Combine these with Color set to Multicolor to find multicolor cards that include a color.</p>
+        </fieldset>
         <p>These filters combine with each other and the filters above. For example, Oracle text <code>Legendary</code> plus Card type <code>creature</code>.</p>
       </details>
 
