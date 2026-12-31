@@ -462,6 +462,10 @@ function removeFromDeck(name, section) {
 function deckCardForDisplay(name) {
   return state.all.find(item => item.name === name) || state.deckInfo?.display_cards?.[name] || null;
 }
+function deckTypeCategory(card) {
+  const type = card?.typeLine || '';
+  return ['Land', 'Creature', 'Planeswalker', 'Battle', 'Artifact', 'Enchantment', 'Instant', 'Sorcery'].find(item => type.includes(item)) || 'Other';
+}
 function deckFrontControl(name) {
   if (!state.deckEditorActive || $('#deck-format').value === 'commander' || !ownedInDeck(name)) return '';
   return `<label class="deck-front-toggle"><input id="deck-front-toggle" type="checkbox" data-deck-front-card="${escapeHtml(name)}" ${state.deckFrontCard === name ? 'checked' : ''}><span>Use as deck front</span></label>`;
@@ -499,20 +503,32 @@ function deckVisualCard(name, count, section) {
 function renderDeckSection(container, section) {
   const entries = Object.entries(state.deck[section]).map(([name, count]) => ({name, count, card: deckCardForDisplay(name)}));
   if (!entries.length) { container.innerHTML = '<p class="muted">No cards in this section.</p>'; return; }
+  const typeOrder = ['Commander', 'Creature', 'Planeswalker', 'Battle', 'Artifact', 'Enchantment', 'Instant', 'Sorcery', 'Land', 'Other'];
   const colorOrder = ['White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless'];
   const groups = new Map();
   entries.sort((a,b) => {
+    const categoryA = section === 'commanders' ? 'Commander' : deckTypeCategory(a.card);
+    const categoryB = section === 'commanders' ? 'Commander' : deckTypeCategory(b.card);
+    const typeCompare = typeOrder.indexOf(categoryA) - typeOrder.indexOf(categoryB);
     const colorCompare = colorOrder.indexOf(deckCardColorGroup(a.card)) - colorOrder.indexOf(deckCardColorGroup(b.card));
-    return (section === 'commanders' ? 0 : colorCompare)
+    return typeCompare || colorCompare
       || (a.card?.manaValue || 0) - (b.card?.manaValue || 0) || a.name.localeCompare(b.name);
   }).forEach(entry => {
-    const category = section === 'commanders' ? 'Commander' : deckCardColorGroup(entry.card);
+    const category = section === 'commanders' ? 'Commander' : deckTypeCategory(entry.card);
     if (!groups.has(category)) groups.set(category, []); groups.get(category).push(entry);
   });
-  const order = section === 'commanders' ? ['Commander'] : colorOrder;
-  container.innerHTML = [...groups.entries()].sort((a,b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([category, cards]) => {
+  container.innerHTML = [...groups.entries()].sort((a,b) => typeOrder.indexOf(a[0]) - typeOrder.indexOf(b[0])).map(([category, cards]) => {
     const total = cards.reduce((sum, entry) => sum + entry.count, 0);
-    return `<section class="deck-category deck-color-category"><h3 class="deck-category-heading deck-color-category-heading"><span>${category}</span><span>${total} card${total === 1 ? '' : 's'}</span></h3><div class="deck-visual-grid ${state.deckView === 'list' ? 'deck-list-view' : ''}">${cards.map(entry => deckVisualCard(entry.name, entry.count, section)).join('')}</div></section>`;
+    const colors = new Map(colorOrder.map(color => [color, []]));
+    for (const entry of cards) colors.get(deckCardColorGroup(entry.card)).push(entry);
+    const colorSections = category === 'Commander'
+      ? `<div class="deck-visual-grid ${state.deckView === 'list' ? 'deck-list-view' : ''}">${cards.map(entry => deckVisualCard(entry.name, entry.count, section)).join('')}</div>`
+      : colorOrder.filter(color => colors.get(color).length).map(color => {
+        const colorCards = colors.get(color);
+        const colorCode = ({White: 'W', Blue: 'U', Black: 'B', Red: 'R', Green: 'G', Multicolor: 'M', Colorless: 'C'})[color];
+        return `<section class="deck-color-subcategory" data-color-group="${colorCode}" aria-label="${color} cards"><div class="deck-visual-grid ${state.deckView === 'list' ? 'deck-list-view' : ''}">${colorCards.map(entry => deckVisualCard(entry.name, entry.count, section)).join('')}</div></section>`;
+      }).join('');
+    return `<section class="deck-category"><h3 class="deck-category-heading"><span>${category}</span><span>${total} card${total === 1 ? '' : 's'}</span></h3>${colorSections}</section>`;
   }).join('');
 }
 function requiredTokens() {

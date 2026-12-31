@@ -459,9 +459,9 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn("const colorOrder = ['White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless']", app_script)
         self.assertIn('class="deck-color-group"', app_script)
         self.assertIn(".deck-color-group h3", stylesheet)
-        self.assertIn("section === 'commanders' ? 'Commander' : deckCardColorGroup(entry.card)", app_script)
-        self.assertIn('deck-color-category-heading', app_script)
-        self.assertIn('.deck-color-category-heading', stylesheet)
+        self.assertIn("section === 'commanders' ? 'Commander' : deckTypeCategory(entry.card)", app_script)
+        self.assertIn('class="deck-color-subcategory"', app_script)
+        self.assertIn('.deck-color-subcategory[data-color-group="R"]', stylesheet)
 
     def test_deck_submission_preserves_front_card_only_when_it_is_in_the_deck(self):
         deck = web.deck_from_submission({
