@@ -145,6 +145,7 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn("data-built-deck", app_script)
         self.assertIn("/api/decks/built", app_script)
         self.assertIn("showDeckEditor()", app_script)
+        self.assertIn("state.all.find(card => card.name === faceName)", app_script)
         self.assertIn("openRemainingCardsInMtgPrint", app_script)
         self.assertIn("checks[buildEntryKey(section, name)]", app_script)
         self.assertIn("lines.join('\\n')", app_script)
