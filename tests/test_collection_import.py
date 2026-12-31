@@ -165,6 +165,64 @@ class CollectionImportTests(unittest.TestCase):
         self.assertIsNone(result["deck"])
         self.assertIn("Ambiguous name", result["unmatched"][0]["Reason"])
 
+    def test_exact_printing_id_resolves_ambiguous_bulk_name(self):
+        records = json.loads(self.bulk.read_text(encoding="utf-8"))
+        records.append(dict(records[0], id="other-printing", oracle_id="oracle-other"))
+        ambiguous_bulk = self.root / "ambiguous-printings.json"
+        ambiguous_bulk.write_text(json.dumps(records), encoding="utf-8")
+        printing = dict(
+            records[0], id="exact-printing", set="SOA", collector_number="37",
+            name="Abrade",
+        )
+        calls = []
+
+        def find_printing(print_id):
+            calls.append(print_id)
+            return printing
+
+        result = prepare_upload(
+            b"Name,Quantity,Set code,Collector number,Scryfall ID\n"
+            b"Abrade,1,SOA,37,exact-printing\n",
+            ambiguous_bulk, mode="bulk", printing_lookup=find_printing,
+        )
+
+        self.assertEqual(calls, ["exact-printing"])
+        self.assertEqual(result["summary"]["unmatched_rows"], 0)
+        self.assertEqual(result["rows"][0]["Scryfall Match Method"], "exact Scryfall printing ID")
+        self.assertEqual(result["rows"][0]["Scryfall Oracle ID"], "oracle-a")
+
+    def test_exact_printing_id_can_import_tokens_missing_from_oracle_bulk(self):
+        token = {
+            "id": "soldier-print", "name": "Soldier", "set": "TMSH",
+            "collector_number": "3", "layout": "token", "type_line": "Token Creature — Soldier",
+            "oracle_text": "", "colors": [], "color_identity": [], "cmc": 0,
+            "keywords": [], "legalities": {},
+        }
+        result = prepare_upload(
+            b"Card Name,English Name,Set Code,Collector Number,Quantity,Scryfall ID\n"
+            b"Soldier,Soldier,TMSH,3,1,soldier-print\n",
+            self.bulk, mode="new_set", printing_lookup=lambda print_id: token,
+        )
+
+        self.assertEqual(result["summary"]["unmatched_rows"], 0)
+        self.assertEqual(result["rows"][0]["Oracle Name"], "Soldier")
+        self.assertEqual(result["rows"][0]["Type Line"], "Token Creature — Soldier")
+        self.assertEqual(result["rows"][0]["Scryfall Match Method"], "exact Scryfall printing ID")
+
+    def test_exact_printing_id_rejects_mismatched_metadata(self):
+        wrong_card = {
+            "id": "wrong-print", "name": "Island", "set": "SOA",
+            "collector_number": "37", "type_line": "Basic Land — Island",
+        }
+        result = prepare_upload(
+            b"Name,Quantity,Set code,Collector number,Scryfall ID\n"
+            b"Unknown,1,SOA,37,wrong-print\n",
+            self.bulk, mode="bulk", printing_lookup=lambda print_id: wrong_card,
+        )
+
+        self.assertEqual(result["summary"]["unmatched_rows"], 1)
+        self.assertEqual(result["unmatched"][0]["Card Name"], "Unknown")
+
     def test_bad_headers_and_nonpositive_quantities_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "card name"):
             prepare_upload(b"Quantity,Set code\n1,TST\n", self.bulk, mode="bulk")

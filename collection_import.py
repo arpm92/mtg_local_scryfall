@@ -7,6 +7,9 @@ import json
 import os
 import tempfile
 import threading
+import time
+import urllib.error
+import urllib.request
 from collections import OrderedDict, defaultdict
 from pathlib import Path
 
@@ -18,15 +21,48 @@ from enrich_mtg_collection import (
     QUANTITY_KEYS,
     SCRYFALL_ID_KEYS,
     build_index,
+    card_aliases,
     get_column,
     lookup,
     make_enrichment,
+    normalize_name,
     read_csv,
 )
 
 
 _STORE_LOCK = threading.RLock()
 _STORE_VERSION = 1
+_SCRYFALL_HEADERS = {
+    "User-Agent": "PersonalMTGCollection/1.0 (Scryfall printing lookup)",
+    "Accept": "application/json",
+}
+
+
+def _fetch_scryfall_printing(print_id):
+    """Fetch one unresolved printing by its exact Scryfall card UUID."""
+    url = "https://api.scryfall.com/cards/{}".format(str(print_id).strip())
+    request = urllib.request.Request(url, headers=_SCRYFALL_HEADERS)
+    try:
+        with urllib.request.urlopen(request, timeout=12) as response:
+            return json.loads(response.read().decode("utf-8"))
+    finally:
+        # Scryfall asks clients to keep requests below ten per second.
+        time.sleep(0.11)
+
+
+def _printing_matches_row(card, print_id, name, row):
+    if not isinstance(card, dict) or str(card.get("id") or "").casefold() != print_id.casefold():
+        return False
+    wanted_name = normalize_name(name)
+    if wanted_name and wanted_name not in card_aliases(card):
+        return False
+    set_code = _row_value(row, "Set code", "Set Code", "Set").casefold()
+    collector = _row_value(row, "Collector number", "Collector Number", "Collector #").casefold()
+    if set_code and str(card.get("set") or "").casefold() != set_code:
+        return False
+    if collector and str(card.get("collector_number") or "").casefold() != collector:
+        return False
+    return True
 
 
 def _row_value(row, *names):
@@ -140,7 +176,8 @@ def _copies_not_imported_yet(uploaded_rows, previously_imported_rows):
     return remaining_rows
 
 
-def prepare_upload(csv_bytes, bulk_path, mode="bulk", deck_name=None, indexes=None):
+def prepare_upload(csv_bytes, bulk_path, mode="bulk", deck_name=None, indexes=None,
+                   printing_lookup=None):
     """Parse and enrich a collection CSV upload using the local Oracle bulk file.
 
     Returns original rows with Oracle fields added, an unmatched-row report,
@@ -190,6 +227,8 @@ def prepare_upload(csv_bytes, bulk_path, mode="bulk", deck_name=None, indexes=No
     unmatched = []
     deck_counts = OrderedDict()
     total_copies = 0
+    printing_lookup = printing_lookup or _fetch_scryfall_printing
+    printing_cache = {}
     for row_number, source_row in enumerate(source_rows, start=2):
         row = dict(source_row)
         card_name = str(source_row.get(name_column) or "").strip()
@@ -215,6 +254,19 @@ def prepare_upload(csv_bytes, bulk_path, mode="bulk", deck_name=None, indexes=No
             else name_column
         )
         card, method, note = lookup(row, match_name_column, oracle_column, print_column, indexes)
+        print_id = str(source_row.get(print_column) or "").strip() if print_column else ""
+        if not card and print_id:
+            try:
+                if print_id not in printing_cache:
+                    printing_cache[print_id] = printing_lookup(print_id)
+                printing = printing_cache[print_id]
+            except (OSError, ValueError, urllib.error.URLError, TimeoutError):
+                printing = None
+            expected_name = str(source_row.get(match_name_column) or "").strip()
+            if _printing_matches_row(printing, print_id, expected_name, source_row):
+                card = printing
+                method = "exact Scryfall printing ID"
+                note = "Resolved through the Scryfall Cards API because this printing is absent or ambiguous in Oracle Cards bulk data."
         if card:
             enrichment = make_enrichment(card, method, note)
             row.update({key: value for key, value in enrichment.items() if key not in fields})
