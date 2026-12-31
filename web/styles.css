@@ -446,6 +446,8 @@ dialog::backdrop { background: #050608d9; backdrop-filter: blur(4px); }
 .dialog-tags span { background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 9px; font-size: 12px; }
 .scanned-commander-toggle { display: flex; align-items: center; gap: 9px; width: fit-content; margin: -8px 0 18px; padding: 10px 12px; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; font-weight: 700; cursor: pointer; }
 .scanned-commander-toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+.deck-front-toggle { display: flex; align-items: center; gap: 9px; width: fit-content; margin: -8px 0 18px; padding: 10px 12px; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; font-weight: 700; cursor: pointer; }
+.deck-front-toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
 .printing-title { margin: 22px 0 8px; font-size: 14px; }
 .printing-list { width: 100%; border-collapse: collapse; color: var(--muted); font-size: 12px; }
 .printing-list th, .printing-list td { padding: 6px 5px; border-bottom: 1px solid var(--line); text-align: left; }

@@ -423,6 +423,35 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn("SHORT", app_script)
         self.assertIn("oracleText", app_script)
 
+    def test_deck_lobby_repaints_after_collection_and_supports_custom_cover(self):
+        app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn("renderSavedDecks();\n  return data;", app_script)
+        self.assertIn("deckFrontControl(card.name)", app_script)
+        self.assertIn("Use as deck front", app_script)
+        self.assertIn("mainNames.includes(deck.front_card)", app_script)
+        self.assertIn("front_card: $('#deck-format').value === 'commander' ? '' : state.deckFrontCard", app_script)
+
+    def test_deck_submission_preserves_front_card_only_when_it_is_in_the_deck(self):
+        deck = web.deck_from_submission({
+            "name": "Front Card Fixture", "format": "legacy",
+            "main": {"Island": 59, "Mulldrifter": 1}, "front_card": "Mulldrifter",
+        })
+        self.assertEqual(deck["front_card"], "Mulldrifter")
+
+        deck = web.deck_from_submission({
+            "name": "Invalid Front Fixture", "format": "legacy",
+            "main": {"Island": 60}, "front_card": "Mulldrifter",
+        })
+        self.assertEqual(deck["front_card"], "")
+
+        deck = web.deck_from_submission({
+            "name": "Commander Front Fixture", "format": "commander",
+            "main": {"Island": 99}, "commanders": {"A Commander": 1},
+            "front_card": "Island",
+        })
+        self.assertEqual(deck["front_card"], "")
+
     def test_deck_submission_preserves_existing_primer_and_forge_evidence(self):
         report = {"primary_objective": "Win through a resilient Angel engine."}
         evidence = {"status": "completed", "completed_games": 10, "wins": 4, "losses": 6}

@@ -222,6 +222,7 @@ def deck_from_submission(submitted):
         "main": submitted.get("main") or {},
         "sideboard": submitted.get("sideboard") or {},
         "commanders": submitted.get("commanders") or {},
+        "front_card": str(submitted.get("front_card") or "").strip()[:160],
         "colors": submitted.get("colors") or [],
         "archetype": str(submitted.get("archetype") or "Website build")[:100],
         "power_target": str(submitted.get("power_target") or "")[:100],
@@ -244,6 +245,8 @@ def deck_from_submission(submitted):
         deck[section] = {
             str(card): int(count) for card, count in deck[section].items() if int(count) > 0
         }
+    if deck["format"] == "commander" or deck["front_card"] not in (deck["main"] | deck["sideboard"]):
+        deck["front_card"] = ""
     return deck
 
 

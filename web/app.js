@@ -1,4 +1,4 @@
-const state = { all: [], filtered: [], visible: 60, formats: {}, savedDecks: [], chatMessages: [], chatAvailable: false, chatModelsLoaded: false, deckView: 'grid', deckLobbyView: 'grid', deckInfo: null, reservationDeck: null, validatedDeckFingerprint: null, deckValidation: null, buildMode: false, buildChecks: loadBuildChecks(), deck: {main: {}, sideboard: {}, commanders: {}} };
+const state = { all: [], filtered: [], visible: 60, formats: {}, savedDecks: [], chatMessages: [], chatAvailable: false, chatModelsLoaded: false, deckView: 'grid', deckLobbyView: 'grid', deckInfo: null, deckEditorActive: false, deckFrontCard: '', reservationDeck: null, validatedDeckFingerprint: null, deckValidation: null, buildMode: false, buildChecks: loadBuildChecks(), deck: {main: {}, sideboard: {}, commanders: {}} };
 const DEFAULT_CHAT_MODEL = 'gpt-5.6-luna';
 const $ = (selector) => document.querySelector(selector);
 const grid = $('#card-grid');
@@ -207,6 +207,7 @@ function openCard(index) {
   const commanderControl = scannedCommanderCandidate
     ? `<label class="scanned-commander-toggle"><input id="scanned-commander-toggle" type="checkbox" data-commander-card="${escapeHtml(card.name)}" ${state.deck.commanders[card.name] ? 'checked' : ''}><span>Set as commander for this deck scan</span></label>`
     : '';
+  const frontControl = deckFrontControl(card.name);
   const tags = [card.rarity, card.foil, card.language, `MV ${card.manaValue}`, card.commander === 'legal' ? 'Commander legal' : 'Not Commander legal'].filter(Boolean);
   const availability = card.availability || {totalOwned: card.quantity, reserved: 0, available: card.quantity, shortage: 0, reservedByDeck: []};
   const reservations = availability.reservedByDeck.map(item => `<li><span>${escapeHtml(item.name)}<small class="deck-physical-status ${item.builtWithCards ? 'is-built' : 'is-digital'}">${item.builtWithCards ? 'Built with physical cards' : 'Digital decklist'}</small></span><b>${item.quantity} reserved</b></li>`).join('');
@@ -222,7 +223,7 @@ function openCard(index) {
   const sourceView = `<section class="card-sources"><h3>Where to find it</h3>${sourceRows ? `<ul>${sourceRows}</ul>` : '<p class="muted">No import source details are available for this card.</p>'}</section>`;
   const art = cardArtMarkup(card, card.name);
   const rows = card.printings.map(p => `<tr><td>${p.imageUrl ? `<a class="printing-image-link" href="${escapeHtml(p.scryfallUrl || p.imageUrl)}" target="_blank" rel="noopener" title="Open this exact printing"><img class="printing-image" src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(card.name)} ${escapeHtml(p.setCode)} printing" loading="lazy"></a>` : ''}</td><td>${escapeHtml(p.setCode.toUpperCase())} #${escapeHtml(p.collectorNumber)}</td><td>${escapeHtml(p.rarity)}</td><td>${escapeHtml(p.foil || 'normal')}</td><td>${escapeHtml(p.language)}</td><td>&times;${p.quantity}</td></tr>`).join('');
-  $('#dialog-content').innerHTML = `<div class="dialog-layout">${art}<div class="dialog-copy"><h2>${escapeHtml(card.name)}</h2><p class="dialog-meta">${card.printings.length} owned printing${card.printings.length === 1 ? '' : 's'} · ${card.quantity} copies</p>${commanderControl}<p>${escapeHtml(card.manaCost)}</p><p class="dialog-type">${escapeHtml(card.typeLine)}</p><p class="dialog-rules">${escapeHtml(card.oracleText) || '<i>No rules text</i>'}</p><div class="dialog-tags">${tags.map(x => `<span>${escapeHtml(x)}</span>`).join('')}</div>${availabilityView}${sourceView}<h3 class="printing-title">Owned printings</h3><table class="printing-list"><thead><tr><th>Art</th><th>Printing</th><th>Rarity</th><th>Finish</th><th>Lang</th><th>Qty</th></tr></thead><tbody>${rows}</tbody></table>${card.scryfallUrl ? `<p><a class="scryfall-link" href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Open on Scryfall ↗</a></p>` : ''}</div></div>`;
+  $('#dialog-content').innerHTML = `<div class="dialog-layout">${art}<div class="dialog-copy"><h2>${escapeHtml(card.name)}</h2><p class="dialog-meta">${card.printings.length} owned printing${card.printings.length === 1 ? '' : 's'} · ${card.quantity} copies</p>${commanderControl}${frontControl}<p>${escapeHtml(card.manaCost)}</p><p class="dialog-type">${escapeHtml(card.typeLine)}</p><p class="dialog-rules">${escapeHtml(card.oracleText) || '<i>No rules text</i>'}</p><div class="dialog-tags">${tags.map(x => `<span>${escapeHtml(x)}</span>`).join('')}</div>${availabilityView}${sourceView}<h3 class="printing-title">Owned printings</h3><table class="printing-list"><thead><tr><th>Art</th><th>Printing</th><th>Rarity</th><th>Finish</th><th>Lang</th><th>Qty</th></tr></thead><tbody>${rows}</tbody></table>${card.scryfallUrl ? `<p><a class="scryfall-link" href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Open on Scryfall ↗</a></p>` : ''}</div></div>`;
   $('#card-dialog').showModal();
 }
 function openDeckCatalogCard(name) {
@@ -233,7 +234,8 @@ function openDeckCatalogCard(name) {
   const owned = Number(allocation?.owned || 0); const shortage = Number(allocation?.shortage || 0);
   const status = shortage ? (owned ? `Short ${shortage} copies` : 'Not owned') : 'Owned';
   const art = cardArtMarkup(card, name);
-  $('#dialog-content').innerHTML = `<div class="dialog-layout">${art}<div class="dialog-copy"><h2>${escapeHtml(card.name)}</h2><p class="dialog-meta">${escapeHtml(status)} · Scryfall Oracle data</p><p>${escapeHtml(card.manaCost || '')} · MV ${Number(card.manaValue || 0)}</p><p class="dialog-type">${escapeHtml(card.typeLine || '')}</p><p class="dialog-rules">${escapeHtml(card.oracleText || '') || '<i>No rules text</i>'}</p>${card.scryfallUrl ? `<p><a class="scryfall-link" href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Open on Scryfall ↗</a></p>` : ''}</div></div>`;
+  const frontControl = deckFrontControl(card.name);
+  $('#dialog-content').innerHTML = `<div class="dialog-layout">${art}<div class="dialog-copy"><h2>${escapeHtml(card.name)}</h2><p class="dialog-meta">${escapeHtml(status)} · Scryfall Oracle data</p>${frontControl}<p>${escapeHtml(card.manaCost || '')} · MV ${Number(card.manaValue || 0)}</p><p class="dialog-type">${escapeHtml(card.typeLine || '')}</p><p class="dialog-rules">${escapeHtml(card.oracleText || '') || '<i>No rules text</i>'}</p>${card.scryfallUrl ? `<p><a class="scryfall-link" href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Open on Scryfall ↗</a></p>` : ''}</div></div>`;
   $('#card-dialog').showModal();
 }
 
@@ -398,6 +400,9 @@ async function reloadCollection() {
   $('#rarity-filter').innerHTML = '<option value="">Any rarity</option>';
   $('#foil-filter').innerHTML = '<option value="">Any finish</option>';
   populateFilters(); applyFilters();
+  // Deck details can load before the collection request. Repaint the lobby
+  // after collection images are ready so owned commanders resolve to their art.
+  renderSavedDecks();
   return data;
 }
 reloadCollection().catch(error => { $('#loading').textContent = `Could not load collection: ${error.message}`; });
@@ -429,7 +434,9 @@ function removeFromDeck(name, section) {
   if (!state.deck[section][name]) return;
   clearDeckValidation();
   state.deckInfo = null;
-  state.deck[section][name] -= 1; if (!state.deck[section][name]) delete state.deck[section][name]; renderDeckBuilder();
+  state.deck[section][name] -= 1; if (!state.deck[section][name]) delete state.deck[section][name];
+  if (state.deckFrontCard === name && !ownedInDeck(name)) state.deckFrontCard = '';
+  renderDeckBuilder();
 }
 function deckCategory(card) {
   const type = card?.typeLine || '';
@@ -437,6 +444,17 @@ function deckCategory(card) {
 }
 function deckCardForDisplay(name) {
   return state.all.find(item => item.name === name) || state.deckInfo?.display_cards?.[name] || null;
+}
+function deckFrontControl(name) {
+  if (!state.deckEditorActive || $('#deck-format').value === 'commander' || !ownedInDeck(name)) return '';
+  return `<label class="deck-front-toggle"><input id="deck-front-toggle" type="checkbox" data-deck-front-card="${escapeHtml(name)}" ${state.deckFrontCard === name ? 'checked' : ''}><span>Use as deck front</span></label>`;
+}
+function chooseDeckFront(name) {
+  state.deckFrontCard = name && ownedInDeck(name) ? name : '';
+  renderDeckBuilder();
+  const current = deckCardForDisplay(name);
+  if (current?.index !== undefined) openCard(current.index);
+  else openDeckCatalogCard(name);
 }
 function deckOwnershipStatus(name, count) {
   const validation = state.deckValidation || state.deckInfo?.validation || {};
@@ -755,13 +773,14 @@ function deckPayload() {
     ? Object.fromEntries(metadataFields.filter(field => Object.prototype.hasOwnProperty.call(state.deckInfo, field))
       .map(field => [field, state.deckInfo[field]])) : {};
   return {...state.deck, name: $('#deck-name').value.trim() || 'Untitled Deck', format: $('#deck-format').value,
+    front_card: $('#deck-format').value === 'commander' ? '' : state.deckFrontCard,
     ...metadata,
     ...(state.deckInfo?.ownership_mode === 'proposal' ? {ownership_mode: 'proposal'} : {}),
     ...(isScannedSource() ? {source_scanned_name: state.deckInfo.name} : {})};
 }
 function deckFingerprint(payload) {
   const sortedSection = section => Object.fromEntries(Object.entries(payload[section] || {}).sort(([a], [b]) => a.localeCompare(b)));
-  return JSON.stringify({name: payload.name, format: payload.format, source_scanned_name: payload.source_scanned_name || '', main: sortedSection('main'),
+  return JSON.stringify({name: payload.name, format: payload.format, front_card: payload.front_card || '', source_scanned_name: payload.source_scanned_name || '', main: sortedSection('main'),
     sideboard: sortedSection('sideboard'), commanders: sortedSection('commanders')});
 }
 function renderDeckValidation(validation) {
@@ -851,16 +870,16 @@ function onDeckFormatChange() {
   clearDeckValidation();
   renderDeckBuilder();
 }
-function showDeckEditor() { $('#deck-lobby').hidden = true; $('#deck-builder').hidden = false; }
-function showDeckLobby() { $('#deck-builder').hidden = true; $('#deck-lobby').hidden = false; }
-function newDeck() { closeHandTester(); clearDeckValidation(); showDeckEditor(); state.deckInfo = null; state.reservationDeck = null; if ($('#deck-format').value === 'scanned') $('#deck-format').value = 'commander'; state.deck = {main: {}, sideboard: {}, commanders: {}}; $('#deck-name').value = 'New Deck'; $('#deck-status').textContent = ''; renderDeckBuilder(); }
+function showDeckEditor() { state.deckEditorActive = true; $('#deck-lobby').hidden = true; $('#deck-builder').hidden = false; }
+function showDeckLobby() { state.deckEditorActive = false; $('#deck-builder').hidden = true; $('#deck-lobby').hidden = false; }
+function newDeck() { closeHandTester(); clearDeckValidation(); showDeckEditor(); state.deckInfo = null; state.deckFrontCard = ''; state.reservationDeck = null; if ($('#deck-format').value === 'scanned') $('#deck-format').value = 'commander'; state.deck = {main: {}, sideboard: {}, commanders: {}}; $('#deck-name').value = 'New Deck'; $('#deck-status').textContent = ''; renderDeckBuilder(); }
 function createNewDeck() {
   newDeck();
   $('#deck-status').textContent = 'Choose a format, add cards, then validate and save your deck.';
   $('#deck-editor').scrollIntoView({behavior: 'smooth', block: 'start'});
   $('#deck-name').focus();
 }
-function loadSavedDeck(deck) { showDeckEditor(); closeHandTester(); clearDeckValidation(); state.buildMode = false; state.deckInfo = deck; state.reservationDeck = {name: deck.name, format: deck.format}; state.deck = {main: {...deck.main}, sideboard: {...(deck.sideboard || {})}, commanders: {...(deck.commanders || {})}}; $('#deck-name').value = deck.name; $('#deck-format').value = deck.format; $('#chat-deck').value = deck.name; renderDeckBuilder(); if (deck.format !== 'scanned') checkSavedDeck(deck); }
+function loadSavedDeck(deck) { showDeckEditor(); closeHandTester(); clearDeckValidation(); state.buildMode = false; state.deckInfo = deck; state.deckFrontCard = deck.front_card || ''; state.reservationDeck = {name: deck.name, format: deck.format}; state.deck = {main: {...deck.main}, sideboard: {...(deck.sideboard || {})}, commanders: {...(deck.commanders || {})}}; $('#deck-name').value = deck.name; $('#deck-format').value = deck.format; $('#chat-deck').value = deck.name; renderDeckBuilder(); if (deck.format !== 'scanned') checkSavedDeck(deck); }
 function exportCurrentDeck() {
   const deck = {...state.deck, name: $('#deck-name').value.trim() || 'deck'};
   const kind = $('#deck-export-format').value;
@@ -944,8 +963,9 @@ function renderSavedDecks() {
       ? `Scan · fits: ${(deck.compatible_formats || []).map(name => name[0].toUpperCase() + name.slice(1)).join(', ') || 'choose a format to validate'}`
       : `Saved as ${escapeHtml(deck.format)}`;
     const built = Boolean(deck.built_with_cards);
-    const names = [...Object.keys(deck.commanders || {}), ...Object.keys(deck.main || {})];
-    const faceName = names.find(name => Number(deck.commanders?.[name]) > 0) || names[0] || '';
+    const commanders = Object.keys(deck.commanders || {}).filter(name => Number(deck.commanders?.[name]) > 0);
+    const mainNames = Object.keys(deck.main || {});
+    const faceName = commanders[0] || (mainNames.includes(deck.front_card) ? deck.front_card : '') || mainNames[0] || '';
     const face = state.all.find(card => card.name === faceName) || deck.display_cards?.[faceName];
     const art = face?.imageUrl ? `<img class="lobby-card-face" src="${escapeHtml(face.imageUrl)}" alt="${escapeHtml(faceName)}" loading="lazy">` : `<div class="lobby-card-face lobby-card-placeholder"><span>${escapeHtml(faceName || 'Deck list')}</span></div>`;
     const total = [...Object.values(deck.commanders || {}), ...Object.values(deck.main || {}), ...Object.values(deck.sideboard || {})].reduce((sum, count) => sum + Number(count || 0), 0);
@@ -1085,8 +1105,9 @@ $('#decks-view').addEventListener('click', event => {
 });
 $('#dialog-content').addEventListener('change', event => {
   const toggle = event.target.closest('#scanned-commander-toggle');
-  if (!toggle) return;
-  chooseScannedCommander(toggle.checked ? toggle.dataset.commanderCard : '');
+  if (toggle) { chooseScannedCommander(toggle.checked ? toggle.dataset.commanderCard : ''); return; }
+  const front = event.target.closest('#deck-front-toggle');
+  if (front) chooseDeckFront(front.checked ? front.dataset.deckFrontCard : '');
 });
 $('#deck-format-analysis').addEventListener('click', event => {
   const row = event.target.closest('[data-legality-format]');
