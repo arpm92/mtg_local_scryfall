@@ -28,6 +28,16 @@ class CollectionWebTests(unittest.TestCase):
 
         self.assertIn("$('#card-dialog .dialog-close').addEventListener('click'", app_script)
 
+    def test_collection_has_legendary_creature_commander_filter(self):
+        index = (Path(web.ROOT) / "web" / "index.html").read_text(encoding="utf-8")
+        app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn('id="commander-filter"', index)
+        self.assertIn('<option value="legendary-creature">Legendary creatures</option>', index)
+        self.assertIn("commander === 'legendary-creature' && !isLegendaryCreature(card)", app_script)
+        self.assertIn("typeLine.includes('legendary') && typeLine.includes('creature')", app_script)
+        self.assertIn("if (key === 'legendarycreature') return isLegendaryCreature(card)", app_script)
+
     def test_import_dialog_exposes_latest_import_undo(self):
         index = (Path(web.ROOT) / "web" / "index.html").read_text(encoding="utf-8")
         app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")

@@ -3,7 +3,7 @@ const DEFAULT_CHAT_MODEL = 'gpt-5.6-luna';
 const $ = (selector) => document.querySelector(selector);
 const grid = $('#card-grid');
 const search = $('#search');
-const controls = ['color-filter', 'type-filter', 'set-filter', 'rarity-filter', 'foil-filter', 'sort'].map(id => $(`#${id}`));
+const controls = ['color-filter', 'type-filter', 'commander-filter', 'set-filter', 'rarity-filter', 'foil-filter', 'sort'].map(id => $(`#${id}`));
 
 function normalize(value) { return String(value ?? '').toLocaleLowerCase(); }
 function loadBuildChecks() {
@@ -63,10 +63,15 @@ function isFilter(card, value) {
   if (key === 'foil') return card.foils.some(item => !['', 'normal', 'nonfoil'].includes(normalize(item)));
   if (key === 'nonfoil') return card.foils.some(item => ['', 'normal', 'nonfoil'].includes(normalize(item)));
   if (key === 'commander') return normalize(card.commander) === 'legal';
+  if (key === 'legendarycreature') return isLegendaryCreature(card);
   if (key === 'multicolor') return list(card.colors).length > 1;
   if (key === 'colorless') return list(card.colors).length === 0;
   if (key === 'dfc' || key === 'double-faced') return Boolean(card.backImageUrl) || card.name.includes(' // ');
   return false;
+}
+function isLegendaryCreature(card) {
+  const typeLine = normalize(card.typeLine);
+  return typeLine.includes('legendary') && typeLine.includes('creature');
 }
 function fieldMatch(card, field, operator, wanted) {
   const f = normalize(field); const value = normalize(wanted);
@@ -119,6 +124,7 @@ function applyFilters() {
   catch (error) { $('#query-error').textContent = error.message; predicate = () => false; }
   const color = $('#color-filter').value;
   const type = normalize($('#type-filter').value);
+  const commander = $('#commander-filter').value;
   const set = normalize($('#set-filter').value);
   const rarity = normalize($('#rarity-filter').value);
   const foil = normalize($('#foil-filter').value);
@@ -127,6 +133,7 @@ function applyFilters() {
     if (color === 'Multicolor' && list(card.colors).length < 2) return false;
     if (color && color !== 'Multicolor' && !compareColors(card.colors, ':', color)) return false;
     if (type && !normalize(card.typeLine).includes(type)) return false;
+    if (commander === 'legendary-creature' && !isLegendaryCreature(card)) return false;
     if (set && !card.setCodes.some(item => normalize(item) === set)) return false;
     if (rarity && !card.rarities.some(item => normalize(item) === rarity)) return false;
     if (foil && !card.foils.some(item => normalize(item) === foil)) return false;
@@ -199,7 +206,7 @@ function openDeckCatalogCard(name) {
 
 search.addEventListener('input', applyFilters);
 controls.forEach(control => control.addEventListener('change', applyFilters));
-$('#clear').addEventListener('click', () => { search.value = ''; controls.slice(0,5).forEach(x => x.value = ''); applyFilters(); search.focus(); });
+$('#clear').addEventListener('click', () => { search.value = ''; controls.slice(0,-1).forEach(x => x.value = ''); applyFilters(); search.focus(); });
 $('#show-more').addEventListener('click', () => { state.visible += 60; render(); });
 grid.addEventListener('click', event => { const button = event.target.closest('[data-index]'); if (button) openCard(Number(button.dataset.index)); });
 $('#card-dialog .dialog-close').addEventListener('click', () => $('#card-dialog').close());
@@ -335,6 +342,7 @@ async function reloadCollection() {
   $('#loading').hidden = true;
   $('#color-filter').innerHTML = '<option value="">Any color</option>';
   $('#type-filter').innerHTML = '<option value="">Any type</option>';
+  $('#commander-filter').value = '';
   $('#set-filter').innerHTML = '<option value="">Any set</option>';
   $('#rarity-filter').innerHTML = '<option value="">Any rarity</option>';
   $('#foil-filter').innerHTML = '<option value="">Any finish</option>';

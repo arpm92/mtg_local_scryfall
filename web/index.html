@@ -42,6 +42,7 @@
       <div class="filters">
         <label>Color<select id="color-filter"><option value="">Any color</option></select></label>
         <label>Type<select id="type-filter"><option value="">Any type</option></select></label>
+        <label>Commander<select id="commander-filter"><option value="">Any card</option><option value="legendary-creature">Legendary creatures</option></select></label>
         <label>Set<select id="set-filter"><option value="">Any set</option></select></label>
         <label>Rarity<select id="rarity-filter"><option value="">Any rarity</option></select></label>
         <label>Finish<select id="foil-filter"><option value="">Any finish</option></select></label>
@@ -59,7 +60,7 @@
         <div>
           <code>t:creature</code><code>o:"draw a card"</code><code>c:u</code>
           <code>id:ur</code><code>mv&lt;=3</code><code>set:mh3</code>
-          <code>rarity:rare</code><code>is:foil</code><code>qty&gt;1</code><code>-c:r</code>
+          <code>rarity:rare</code><code>is:foil</code><code>is:legendarycreature</code><code>qty&gt;1</code><code>-c:r</code>
         </div>
         <p>Fields: <b>name/n</b>, <b>type/t</b>, <b>oracle/o</b>, <b>color/c</b>, <b>identity/id</b>, <b>mv/cmc</b>, <b>set/s</b>, <b>rarity/r</b>, <b>keyword/kw</b>, <b>language/lang</b>, <b>produces</b>, <b>quantity/qty</b>, and <b>is</b>.</p>
       </details>
