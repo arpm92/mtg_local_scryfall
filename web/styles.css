@@ -136,6 +136,9 @@ kbd { color: var(--muted); border: 1px solid var(--line); border-radius: 4px; pa
 .deck-builder { display: block; margin-top: 12px; }
 .deck-editor, .available-cards, .deck-list-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .available-cards h2, .deck-section h2 { margin: 0 0 12px; font-size: 15px; }
+.deck-browser-controls { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 8px; align-items: end; }
+.deck-browser-controls label { display: grid; gap: 4px; color: var(--muted); font-size: 10px; font-weight: 700; text-transform: uppercase; }
+.deck-browser-controls input, .deck-browser-controls select { min-width: 0; width: 100%; padding: 9px; color: var(--text); background: #0d0f12; border: 1px solid var(--line); border-radius: 6px; }
 .delete-deck { width: 34px; color: var(--muted); background: #25191b; border: 1px solid #573238; border-radius: 6px; font-size: 18px; }
 .delete-deck:hover, .delete-deck:focus-visible { color: #fff; background: #7b2935; border-color: var(--danger); }
 .muted { color: var(--muted); }
@@ -387,6 +390,7 @@ kbd { color: var(--muted); border: 1px solid var(--line); border-radius: 4px; pa
   .deck-toolbar > label:first-child, .deck-view-switch { grid-column: 1 / -1; }
   .deck-toolbar button { min-width: 0; padding: 8px; white-space: normal; }
   .available-cards, .deck-list-panel { min-height: 0; padding: 11px; }
+  .deck-browser-controls { grid-template-columns: minmax(0, 1fr) 118px; }
   .deck-card-list { max-height: 40dvh; }
   .simulation-form { padding: 18px; }
 }

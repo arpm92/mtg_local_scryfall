@@ -433,6 +433,17 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn("mainNames.includes(deck.front_card)", app_script)
         self.assertIn("front_card: $('#deck-format').value === 'commander' ? '' : state.deckFrontCard", app_script)
 
+    def test_deck_builder_can_filter_available_cards_by_color(self):
+        app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
+        index_html = (Path(web.ROOT) / "web" / "index.html").read_text(encoding="utf-8")
+
+        self.assertIn('id="deck-color-filter"', index_html)
+        for color in ('White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless'):
+            self.assertIn(f">{color}</option>", index_html)
+        self.assertIn("deckCardMatchesColor(card, color)", app_script)
+        self.assertIn("colors.includes(color)", app_script)
+        self.assertIn("$('#deck-color-filter').addEventListener('change', renderDeckBuilder)", app_script)
+
     def test_deck_submission_preserves_front_card_only_when_it_is_in_the_deck(self):
         deck = web.deck_from_submission({
             "name": "Front Card Fixture", "format": "legacy",

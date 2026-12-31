@@ -411,6 +411,13 @@ function deckTotal(section) { return Object.values(state.deck[section]).reduce((
 function ownedInDeck(name) { return ['main', 'sideboard', 'commanders'].reduce((sum, section) => sum + (state.deck[section][name] || 0), 0); }
 function isScannedSource() { return state.deckInfo?.format === 'scanned'; }
 function legalForFormat(card, format) { return card.legalities?.[format] === 'legal' || /^Basic Land/.test(card.typeLine); }
+function deckCardMatchesColor(card, color) {
+  if (!color) return true;
+  const colors = Array.isArray(card.colors) ? card.colors : [];
+  if (color === 'multicolor') return colors.length > 1;
+  if (color === 'colorless') return colors.length === 0;
+  return colors.includes(color);
+}
 function availableToCurrentDeck(card) {
   const owned = Number(card.availability?.totalOwned ?? card.quantity) || 0;
   let reserved = Number(card.availability?.reserved || 0);
@@ -647,7 +654,9 @@ function renderDeckBuilder() {
   renderDeckFormatAnalysis();
   renderDeckPrimer();
   const query = normalize($('#deck-search').value);
-  const available = scanned ? [] : state.all.filter(card => legalForFormat(card, format) && (!query || card._search.includes(query))).slice(0, 150);
+  const color = $('#deck-color-filter').value;
+  const available = scanned ? [] : state.all.filter(card => legalForFormat(card, format)
+    && (!query || card._search.includes(query)) && deckCardMatchesColor(card, color)).slice(0, 150);
   $('#deck-card-list').innerHTML = available.map(card => {
     const remaining = Math.max(0, maxCopies(card, format) - ownedInDeck(card.name));
     const commanderButton = format === 'commander' && card.commanderCandidate ? `<button data-add="commanders" data-card="${escapeHtml(card.name)}" ${remaining ? '' : 'disabled'} title="Add commander">C</button>` : '';
@@ -1114,7 +1123,7 @@ $('#close-legality').addEventListener('click', () => legalityDialog.close());
 $('#close-legality-footer').addEventListener('click', () => legalityDialog.close());
 legalityDialog.addEventListener('click', event => { if (event.target === legalityDialog) legalityDialog.close(); });
 document.querySelectorAll('[data-deck-view]').forEach(button => button.addEventListener('click', () => { state.deckView = button.dataset.deckView; document.querySelectorAll('[data-deck-view]').forEach(item => { const active = item === button; item.classList.toggle('active', active); item.setAttribute('aria-pressed', String(active)); }); renderDeckBuilder(); }));
-$('#deck-search').addEventListener('input', renderDeckBuilder); $('#deck-format').addEventListener('change', onDeckFormatChange); $('#scanned-commander').addEventListener('change', event => chooseScannedCommander(event.target.value)); $('#deck-name').addEventListener('input', clearDeckValidation); $('#new-deck').addEventListener('click', newDeck); $('#create-deck').addEventListener('click', createNewDeck); $('#validate-deck').addEventListener('click', validateDeck); $('#save-deck').addEventListener('click', saveDeck);
+$('#deck-search').addEventListener('input', renderDeckBuilder); $('#deck-color-filter').addEventListener('change', renderDeckBuilder); $('#deck-format').addEventListener('change', onDeckFormatChange); $('#scanned-commander').addEventListener('change', event => chooseScannedCommander(event.target.value)); $('#deck-name').addEventListener('input', clearDeckValidation); $('#new-deck').addEventListener('click', newDeck); $('#create-deck').addEventListener('click', createNewDeck); $('#validate-deck').addEventListener('click', validateDeck); $('#save-deck').addEventListener('click', saveDeck);
 
 const simulationDialog = $('#simulation-dialog');
 const handDialog = $('#hand-dialog');
