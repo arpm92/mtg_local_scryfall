@@ -128,8 +128,26 @@ function applyFilters() {
   const set = normalize($('#set-filter').value);
   const rarity = normalize($('#rarity-filter').value);
   const foil = normalize($('#foil-filter').value);
+  const advanced = {
+    name: normalize($('#filter-name').value.trim()),
+    oracle: normalize($('#filter-oracle').value.trim()),
+    type: normalize($('#filter-type').value.trim()),
+    keyword: normalize($('#filter-keyword').value.trim()),
+    minManaValue: $('#filter-mv-min').value,
+    maxManaValue: $('#filter-mv-max').value,
+  };
+  const activeAdvancedCount = Object.values(advanced).filter(Boolean).length;
+  const advancedCount = $('#advanced-filter-count');
+  advancedCount.hidden = activeAdvancedCount === 0;
+  advancedCount.textContent = `${activeAdvancedCount} active`;
   state.filtered = state.all.filter(card => {
     if (!predicate(card)) return false;
+    if (advanced.name && !normalize(card.name).includes(advanced.name)) return false;
+    if (advanced.oracle && !normalize(card.oracleText).includes(advanced.oracle)) return false;
+    if (advanced.type && !normalize(card.typeLine).includes(advanced.type)) return false;
+    if (advanced.keyword && !normalize(card.keywords).includes(advanced.keyword)) return false;
+    if (advanced.minManaValue !== '' && Number(card.manaValue) < Number(advanced.minManaValue)) return false;
+    if (advanced.maxManaValue !== '' && Number(card.manaValue) > Number(advanced.maxManaValue)) return false;
     if (color === 'Multicolor' && list(card.colors).length < 2) return false;
     if (color && color !== 'Multicolor' && !compareColors(card.colors, ':', color)) return false;
     if (type && !normalize(card.typeLine).includes(type)) return false;
@@ -168,6 +186,14 @@ function render() {
   $('#empty').hidden = state.filtered.length !== 0;
   $('#show-more').hidden = state.visible >= state.filtered.length;
 }
+function cardArtMarkup(card, label) {
+  if (!card.imageUrl) return '<div class="dialog-art-placeholder"></div>';
+  const backImageUrl = card.backImageUrl || '';
+  return `<div class="dialog-art-panel">
+    <img class="dialog-card-art" src="${escapeHtml(card.imageUrl)}" alt="${escapeHtml(label)} front side" data-front-image="${escapeHtml(card.imageUrl)}" data-back-image="${escapeHtml(backImageUrl)}" data-front-label="${escapeHtml(label)} front side" data-back-label="${escapeHtml(label)} reverse side">
+    ${backImageUrl ? '<button class="card-side-toggle" id="card-art-toggle" type="button" aria-pressed="false">Show reverse side</button>' : ''}
+  </div>`;
+}
 function openCard(index) {
   const card = state.all.find(item => item.index === index); if (!card) return;
   const scannedCommanderCandidate = isScannedSource() && $('#deck-format').value === 'commander'
@@ -187,7 +213,7 @@ function openCard(index) {
     return `<li><strong>${escapeHtml(typeLabel)}: ${escapeHtml(source.sourceName)}</strong><span>${source.quantity} ${source.quantity === 1 ? 'copy' : 'copies'}${printing ? ` · ${escapeHtml(printing)}` : ''}</span>${source.sourceFile && source.sourceFile !== source.sourceName ? `<span>File: ${escapeHtml(source.sourceFile)}</span>` : ''}<span>Box / location: ${escapeHtml(containerType + (source.storageLocation || 'Not recorded'))}</span></li>`;
   }).join('');
   const sourceView = `<section class="card-sources"><h3>Where to find it</h3>${sourceRows ? `<ul>${sourceRows}</ul>` : '<p class="muted">No import source details are available for this card.</p>'}</section>`;
-  const art = card.imageUrl ? `<img src="${escapeHtml(card.imageUrl)}" alt="${escapeHtml(card.name)}">` : '<div class="dialog-art-placeholder"></div>';
+  const art = cardArtMarkup(card, card.name);
   const rows = card.printings.map(p => `<tr><td>${p.imageUrl ? `<a class="printing-image-link" href="${escapeHtml(p.scryfallUrl || p.imageUrl)}" target="_blank" rel="noopener" title="Open this exact printing"><img class="printing-image" src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(card.name)} ${escapeHtml(p.setCode)} printing" loading="lazy"></a>` : ''}</td><td>${escapeHtml(p.setCode.toUpperCase())} #${escapeHtml(p.collectorNumber)}</td><td>${escapeHtml(p.rarity)}</td><td>${escapeHtml(p.foil || 'normal')}</td><td>${escapeHtml(p.language)}</td><td>&times;${p.quantity}</td></tr>`).join('');
   $('#dialog-content').innerHTML = `<div class="dialog-layout">${art}<div class="dialog-copy"><h2>${escapeHtml(card.name)}</h2><p class="dialog-meta">${card.printings.length} owned printing${card.printings.length === 1 ? '' : 's'} · ${card.quantity} copies</p>${commanderControl}<p>${escapeHtml(card.manaCost)}</p><p class="dialog-type">${escapeHtml(card.typeLine)}</p><p class="dialog-rules">${escapeHtml(card.oracleText) || '<i>No rules text</i>'}</p><div class="dialog-tags">${tags.map(x => `<span>${escapeHtml(x)}</span>`).join('')}</div>${availabilityView}${sourceView}<h3 class="printing-title">Owned printings</h3><table class="printing-list"><thead><tr><th>Art</th><th>Printing</th><th>Rarity</th><th>Finish</th><th>Lang</th><th>Qty</th></tr></thead><tbody>${rows}</tbody></table>${card.scryfallUrl ? `<p><a class="scryfall-link" href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Open on Scryfall ↗</a></p>` : ''}</div></div>`;
   $('#card-dialog').showModal();
@@ -199,17 +225,28 @@ function openDeckCatalogCard(name) {
   const allocation = rows.find(item => item.card_name === name);
   const owned = Number(allocation?.owned || 0); const shortage = Number(allocation?.shortage || 0);
   const status = shortage ? (owned ? `Short ${shortage} copies` : 'Not owned') : 'Owned';
-  const art = card.imageUrl ? `<img src="${escapeHtml(card.imageUrl)}" alt="${escapeHtml(name)}">` : '<div class="dialog-art-placeholder"></div>';
+  const art = cardArtMarkup(card, name);
   $('#dialog-content').innerHTML = `<div class="dialog-layout">${art}<div class="dialog-copy"><h2>${escapeHtml(card.name)}</h2><p class="dialog-meta">${escapeHtml(status)} · Scryfall Oracle data</p><p>${escapeHtml(card.manaCost || '')} · MV ${Number(card.manaValue || 0)}</p><p class="dialog-type">${escapeHtml(card.typeLine || '')}</p><p class="dialog-rules">${escapeHtml(card.oracleText || '') || '<i>No rules text</i>'}</p>${card.scryfallUrl ? `<p><a class="scryfall-link" href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Open on Scryfall ↗</a></p>` : ''}</div></div>`;
   $('#card-dialog').showModal();
 }
 
 search.addEventListener('input', applyFilters);
+['filter-name', 'filter-oracle', 'filter-type', 'filter-keyword', 'filter-mv-min', 'filter-mv-max'].forEach(id => $(`#${id}`).addEventListener('input', applyFilters));
 controls.forEach(control => control.addEventListener('change', applyFilters));
-$('#clear').addEventListener('click', () => { search.value = ''; controls.slice(0,-1).forEach(x => x.value = ''); applyFilters(); search.focus(); });
+$('#clear').addEventListener('click', () => { search.value = ''; controls.slice(0,-1).forEach(x => x.value = ''); ['filter-name', 'filter-oracle', 'filter-type', 'filter-keyword', 'filter-mv-min', 'filter-mv-max'].forEach(id => $(`#${id}`).value = ''); applyFilters(); search.focus(); });
 $('#show-more').addEventListener('click', () => { state.visible += 60; render(); });
 grid.addEventListener('click', event => { const button = event.target.closest('[data-index]'); if (button) openCard(Number(button.dataset.index)); });
 $('#card-dialog .dialog-close').addEventListener('click', () => $('#card-dialog').close());
+$('#dialog-content').addEventListener('click', event => {
+  const toggle = event.target.closest('#card-art-toggle');
+  if (!toggle) return;
+  const image = $('#dialog-content .dialog-card-art');
+  const showingBack = toggle.getAttribute('aria-pressed') !== 'true';
+  image.src = showingBack ? image.dataset.backImage : image.dataset.frontImage;
+  image.alt = showingBack ? image.dataset.backLabel : image.dataset.frontLabel;
+  toggle.setAttribute('aria-pressed', String(showingBack));
+  toggle.textContent = showingBack ? 'Show front side' : 'Show reverse side';
+});
 $('#card-dialog').addEventListener('click', event => { if (event.target === $('#card-dialog')) $('#card-dialog').close(); });
 document.addEventListener('keydown', event => { if (event.key === '/' && document.activeElement !== search) { event.preventDefault(); search.focus(); } });
 

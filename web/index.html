@@ -55,6 +55,19 @@
         </select></label>
       </div>
 
+      <details class="advanced-filters" id="advanced-filters">
+        <summary>More filters <span id="advanced-filter-count" class="filter-count" hidden>0 active</span></summary>
+        <div class="advanced-filter-grid">
+          <label>Name<input id="filter-name" type="search" placeholder="Card name"></label>
+          <label>Oracle text<input id="filter-oracle" type="search" placeholder="Text on the card"></label>
+          <label>Card type<input id="filter-type" type="search" placeholder="e.g. creature"></label>
+          <label>Keyword<input id="filter-keyword" type="search" placeholder="e.g. flying"></label>
+          <label>Minimum mana value<input id="filter-mv-min" type="number" min="0" step="1" placeholder="Any"></label>
+          <label>Maximum mana value<input id="filter-mv-max" type="number" min="0" step="1" placeholder="Any"></label>
+        </div>
+        <p>These filters combine with each other and the filters above. For example, Oracle text <code>Legendary</code> plus Card type <code>creature</code>.</p>
+      </details>
+
       <details class="syntax-help">
         <summary>Search syntax</summary>
         <div>
