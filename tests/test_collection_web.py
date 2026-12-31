@@ -133,6 +133,7 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn('id="deck-lobby"', index)
         self.assertIn('id="back-to-decks"', index)
         self.assertIn('data-lobby-view="list"', index)
+        self.assertIn('id="mtgprint-remaining-cards"', index)
         self.assertIn("compatible_formats", app_script)
         self.assertIn("saved-deck-format-section", app_script)
         self.assertIn("$('#create-deck').addEventListener('click', createNewDeck)", app_script)
@@ -144,6 +145,9 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn("data-built-deck", app_script)
         self.assertIn("/api/decks/built", app_script)
         self.assertIn("showDeckEditor()", app_script)
+        self.assertIn("openRemainingCardsInMtgPrint", app_script)
+        self.assertIn("checks[buildEntryKey(section, name)]", app_script)
+        self.assertIn("lines.join('\\n')", app_script)
 
     def test_validation_results_render_as_card_note_location_table(self):
         app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")

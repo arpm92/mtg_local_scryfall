@@ -648,23 +648,68 @@ function renderDeckBuilder() {
 function renderBuildDeckProgress() {
   const progress = $('#build-deck-progress');
   const button = $('#build-deck-mode');
+  const mtgprintButton = $('#mtgprint-remaining-cards');
   if (!progress || !button) return;
   if (!state.buildMode || !state.deckInfo || isScannedSource()) {
     progress.hidden = true;
     progress.textContent = '';
+    mtgprintButton.hidden = true;
     return;
   }
   const checks = state.buildChecks[buildDeckKey()] || {};
   let done = 0;
   let total = 0;
+  let remaining = 0;
   for (const section of ['commanders', 'main', 'sideboard']) {
     for (const [name, count] of Object.entries(state.deck[section] || {})) {
       total += Number(count) || 0;
       if (checks[buildEntryKey(section, name)]) done += Number(count) || 0;
+      else remaining += Number(count) || 0;
     }
   }
   progress.hidden = false;
   progress.textContent = `${done} of ${total} cards collected. Each checkbox marks all copies of that card as collected.`;
+  mtgprintButton.hidden = false;
+  mtgprintButton.disabled = remaining === 0;
+  mtgprintButton.textContent = remaining ? `Choose printings in MTGPrint · ${remaining} remaining` : 'All cards marked collected';
+}
+async function openRemainingCardsInMtgPrint() {
+  if (!state.deckInfo || !state.buildMode) return;
+  const checks = state.buildChecks[buildDeckKey()] || {};
+  const lines = [];
+  let copies = 0;
+  for (const section of ['commanders', 'main', 'sideboard']) {
+    for (const [name, count] of Object.entries(state.deck[section] || {})) {
+      if (!checks[buildEntryKey(section, name)] && Number(count) > 0) {
+        lines.push(`${Number(count)} ${name}`);
+        copies += Number(count);
+      }
+    }
+  }
+  if (!lines.length) {
+    $('#deck-status').className = 'deck-status';
+    $('#deck-status').textContent = 'All cards in this deck are marked collected.';
+    return;
+  }
+  const printTab = window.open('https://mtgprint.net/', '_blank');
+  if (printTab) printTab.opener = null;
+  try {
+    const text = lines.join('\n');
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else {
+      const field = document.createElement('textarea');
+      field.value = text; field.setAttribute('readonly', '');
+      field.style.position = 'fixed'; field.style.opacity = '0'; document.body.append(field);
+      field.select();
+      const copied = document.execCommand('copy'); field.remove();
+      if (!copied) throw new Error('Clipboard access is unavailable in this browser.');
+    }
+    $('#deck-status').className = 'deck-status success';
+    $('#deck-status').textContent = `${copies} proxy copies (${lines.length} card names) copied. Paste the list into MTGPrint and choose the print art for each card.${printTab ? '' : ' If the tab was blocked, open mtgprint.net.'}`;
+  } catch (error) {
+    $('#deck-status').className = 'deck-status error';
+    $('#deck-status').textContent = `MTGPrint opened, but the list could not be copied. Download the deck export and paste these unchecked cards manually. ${error.message}`;
+  }
 }
 function updateUnownedCsvButton() {
   const button = $('#download-unowned-csv');
@@ -1029,6 +1074,7 @@ $('#download-unowned-csv').addEventListener('click', downloadUnownedCsv);
 $('.deck-list-panel').addEventListener('click', event => { const add = event.target.closest('[data-add]'); const remove = event.target.closest('[data-remove]'); if (add) addToDeck(add.dataset.card, add.dataset.add); if (remove) removeFromDeck(remove.dataset.card, remove.dataset.remove); });
 $('.deck-list-panel').addEventListener('change', event => { const checkbox = event.target.closest('[data-build-card]'); if (checkbox) setBuildEntryChecked(checkbox.dataset.buildSection, checkbox.dataset.buildCard, checkbox.checked); });
 $('#build-deck-mode').addEventListener('click', () => { state.buildMode = !state.buildMode; renderDeckBuilder(); });
+$('#mtgprint-remaining-cards').addEventListener('click', openRemainingCardsInMtgPrint);
 $('#decks-view').addEventListener('click', event => {
   const preview = event.target.closest('[data-preview-index]');
   if (preview) openCard(Number(preview.dataset.previewIndex));
