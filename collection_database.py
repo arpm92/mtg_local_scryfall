@@ -261,7 +261,7 @@ class CollectionDatabase:
             name=excluded.name""", (card_key, oracle_id or None, name))
         finish = str(row.get("Foil") or row.get("Finish") or "").strip().casefold()
         language = str(row.get("Language") or "").strip().casefold()
-        set_code = str(row.get("Set code") or row.get("Set Code") or row.get("Set") or "").strip()
+        set_code = str(row.get("Set code") or row.get("Set Code") or row.get("Edition Code") or row.get("Set") or "").strip()
         collector = str(row.get("Collector number") or row.get("Collector Number") or "").strip()
         db.execute("""INSERT INTO printings(printing_key, card_key, scryfall_id, set_code,
             collector_number, finish, language, metadata_json) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
@@ -428,7 +428,7 @@ class CollectionDatabase:
                         (card_key, oracle_id or None, name))
                     finish = str(row.get("Foil") or row.get("Finish") or "").strip().casefold()
                     language = str(row.get("Language") or "").strip().casefold()
-                    set_code = str(row.get("Set code") or row.get("Set Code") or row.get("Set") or "").strip()
+                    set_code = str(row.get("Set code") or row.get("Set Code") or row.get("Edition Code") or row.get("Set") or "").strip()
                     collector = str(row.get("Collector number") or row.get("Collector Number") or "").strip()
                     db.execute("""INSERT INTO printings(printing_key, card_key, scryfall_id, set_code,
                         collector_number, finish, language, metadata_json) VALUES(?, ?, ?, ?, ?, ?, ?, '{}')

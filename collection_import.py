@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import OrderedDict, defaultdict
 from pathlib import Path
@@ -39,8 +40,16 @@ _SCRYFALL_HEADERS = {
 
 
 def _fetch_scryfall_printing(print_id):
-    """Fetch one unresolved printing by its exact Scryfall card UUID."""
-    url = "https://api.scryfall.com/cards/{}".format(str(print_id).strip())
+    """Fetch one unresolved printing by UUID or set code and collector number."""
+    print_id = str(print_id).strip()
+    if print_id.startswith("set:"):
+        _, set_code, collector_number = print_id.split(":", 2)
+        url = "https://api.scryfall.com/cards/{}/{}".format(
+            urllib.parse.quote(set_code, safe=""),
+            urllib.parse.quote(collector_number, safe=""),
+        )
+    else:
+        url = "https://api.scryfall.com/cards/{}".format(urllib.parse.quote(print_id, safe=""))
     request = urllib.request.Request(url, headers=_SCRYFALL_HEADERS)
     try:
         with urllib.request.urlopen(request, timeout=12) as response:
@@ -51,12 +60,20 @@ def _fetch_scryfall_printing(print_id):
 
 
 def _printing_matches_row(card, print_id, name, row):
-    if not isinstance(card, dict) or str(card.get("id") or "").casefold() != print_id.casefold():
+    if not isinstance(card, dict):
+        return False
+    set_lookup = print_id.startswith("set:")
+    if set_lookup:
+        _, expected_set, expected_collector = print_id.split(":", 2)
+        if (str(card.get("set") or "").casefold() != expected_set.casefold()
+                or str(card.get("collector_number") or "").casefold() != expected_collector.casefold()):
+            return False
+    elif str(card.get("id") or "").casefold() != print_id.casefold():
         return False
     wanted_name = normalize_name(name)
     if wanted_name and wanted_name not in card_aliases(card):
         return False
-    set_code = _row_value(row, "Set code", "Set Code", "Set").casefold()
+    set_code = _row_value(row, "Set code", "Set Code", "Edition Code", "Set").casefold()
     collector = _row_value(row, "Collector number", "Collector Number", "Collector #").casefold()
     if set_code and str(card.get("set") or "").casefold() != set_code:
         return False
@@ -88,7 +105,7 @@ def _printing_key(row):
     scryfall_id = _row_value(row, "Scryfall ID", "Scryfall Card ID")
     if scryfall_id:
         return "id:{}|{}|{}".format(scryfall_id.casefold(), finish, language)
-    set_code = _row_value(row, "Set code", "Set Code", "Set")
+    set_code = _row_value(row, "Set code", "Set Code", "Edition Code", "Set")
     collector = _row_value(row, "Collector number", "Collector Number", "Collector #")
     if set_code and collector:
         return "set:{}:{}|{}|{}".format(
@@ -255,17 +272,23 @@ def prepare_upload(csv_bytes, bulk_path, mode="bulk", deck_name=None, indexes=No
         )
         card, method, note = lookup(row, match_name_column, oracle_column, print_column, indexes)
         print_id = str(source_row.get(print_column) or "").strip() if print_column else ""
-        if not card and print_id:
+        lookup_id = print_id
+        if not lookup_id:
+            set_code = _row_value(source_row, "Set code", "Set Code", "Edition Code", "Set")
+            collector = _row_value(source_row, "Collector number", "Collector Number", "Collector #")
+            if set_code and collector:
+                lookup_id = "set:{}:{}".format(set_code, collector)
+        if not card and lookup_id:
             try:
-                if print_id not in printing_cache:
-                    printing_cache[print_id] = printing_lookup(print_id)
-                printing = printing_cache[print_id]
+                if lookup_id not in printing_cache:
+                    printing_cache[lookup_id] = printing_lookup(lookup_id)
+                printing = printing_cache[lookup_id]
             except (OSError, ValueError, urllib.error.URLError, TimeoutError):
                 printing = None
             expected_name = str(source_row.get(match_name_column) or "").strip()
-            if _printing_matches_row(printing, print_id, expected_name, source_row):
+            if _printing_matches_row(printing, lookup_id, expected_name, source_row):
                 card = printing
-                method = "exact Scryfall printing ID"
+                method = "exact Scryfall printing ID" if print_id else "exact set and collector number"
                 note = "Resolved through the Scryfall Cards API because this printing is absent or ambiguous in Oracle Cards bulk data."
         if card:
             enrichment = make_enrichment(card, method, note)
@@ -462,7 +485,7 @@ class CollectionImportStore:
                     "storage_location": _row_value(row, "Container Name") or entry.get("storage_location") or "",
                     "container_type": _row_value(row, "Container Type"),
                     "quantity": _quantity(row),
-                    "set_code": row.get("Set code") or row.get("Set Code") or row.get("Set") or "",
+                    "set_code": row.get("Set code") or row.get("Set Code") or row.get("Edition Code") or row.get("Set") or "",
                     "collector_number": row.get("Collector number") or row.get("Collector Number") or "",
                     "finish": row.get("Foil") or row.get("Finish") or "",
                     "language": row.get("Language") or "",
@@ -482,7 +505,7 @@ class CollectionImportStore:
                     "storage_location": _row_value(row, "Container Name"),
                     "container_type": _row_value(row, "Container Type"),
                     "quantity": _quantity(row),
-                    "set_code": row.get("Set code") or row.get("Set Code") or row.get("Set") or "",
+                    "set_code": row.get("Set code") or row.get("Set Code") or row.get("Edition Code") or row.get("Set") or "",
                     "collector_number": row.get("Collector number") or row.get("Collector Number") or "",
                     "finish": row.get("Foil") or row.get("Finish") or "",
                     "language": row.get("Language") or "",

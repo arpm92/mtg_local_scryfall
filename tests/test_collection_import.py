@@ -191,6 +191,49 @@ class CollectionImportTests(unittest.TestCase):
         self.assertEqual(result["rows"][0]["Scryfall Match Method"], "exact Scryfall printing ID")
         self.assertEqual(result["rows"][0]["Scryfall Oracle ID"], "oracle-a")
 
+    def test_archidekt_export_fields_match_exact_printing(self):
+        records = json.loads(self.bulk.read_text(encoding="utf-8"))
+        records.append(dict(records[0], id="other-printing", oracle_id="oracle-other"))
+        ambiguous_bulk = self.root / "archidekt-ambiguous.json"
+        ambiguous_bulk.write_text(json.dumps(records), encoding="utf-8")
+        printing = dict(
+            records[0],
+            id="archidekt-print", set="SOA", collector_number="37",
+        )
+        result = prepare_upload(
+            b"Quantity,Name,Edition Code,Collector Number,Scryfall ID,Finish\n"
+            b"2,Abrade,SOA,37,archidekt-print,Nonfoil\n",
+            ambiguous_bulk, mode="new_set", printing_lookup=lambda print_id: printing,
+        )
+
+        row = result["rows"][0]
+        self.assertEqual(result["summary"]["unmatched_rows"], 0)
+        self.assertEqual(row["Quantity"], "2")
+        self.assertEqual(row["Edition Code"], "SOA")
+        self.assertEqual(row["Collector Number"], "37")
+        self.assertEqual(row["Scryfall Match Method"], "exact Scryfall printing ID")
+
+    def test_archidekt_edition_code_and_collector_number_resolve_ambiguous_names(self):
+        records = json.loads(self.bulk.read_text(encoding="utf-8"))
+        records.append(dict(records[0], id="other-printing", oracle_id="oracle-other"))
+        ambiguous_bulk = self.root / "archidekt-ambiguous-set.json"
+        ambiguous_bulk.write_text(json.dumps(records), encoding="utf-8")
+        printing = dict(records[0], id="resolved-print", set="SOA", collector_number="37")
+        calls = []
+
+        def find_printing(print_id):
+            calls.append(print_id)
+            return printing
+
+        result = prepare_upload(
+            b"Quantity,Name,Edition Code,Collector Number\n2,Abrade,SOA,37\n",
+            ambiguous_bulk, mode="new_set", printing_lookup=find_printing,
+        )
+
+        self.assertEqual(calls, ["set:SOA:37"])
+        self.assertEqual(result["summary"]["unmatched_rows"], 0)
+        self.assertEqual(result["rows"][0]["Scryfall Match Method"], "exact set and collector number")
+
     def test_exact_printing_id_can_import_tokens_missing_from_oracle_bulk(self):
         token = {
             "id": "soldier-print", "name": "Soldier", "set": "TMSH",

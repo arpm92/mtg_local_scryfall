@@ -230,7 +230,7 @@
     <form id="import-form" class="import-form">
       <p class="eyebrow">Collection update</p>
       <h2>Import collection CSV</h2>
-      <p class="muted">ManaBox and Mythic Tools exports are supported. Original columns are preserved, and Mythic Tools container names are shown for each card.</p>
+      <p class="muted">ManaBox, Mythic Tools, and Archidekt CSV exports are supported. For Archidekt, include Name and Quantity plus Scryfall ID, or Edition Code and Collector Number, to preserve printing details. Original columns are preserved.</p>
       <label>Import type<select id="import-mode"><option value="bulk">Full collection export — update collection</option><option value="new_set">New set — add these copies</option><option value="deck">Deck scan — add copies and reserve them</option></select></label>
       <p id="import-mode-help" class="muted">Use a complete ManaBox or Mythic Tools export to update quantities. Existing copies are not added twice; increases and new cards are added.</p>
       <label id="import-deck-name-wrap" hidden>Deck name<input id="import-deck-name" maxlength="100" placeholder="e.g. Friday Night Standard"></label>
