@@ -413,7 +413,9 @@ function isScannedSource() { return state.deckInfo?.format === 'scanned'; }
 function legalForFormat(card, format) { return card.legalities?.[format] === 'legal' || /^Basic Land/.test(card.typeLine); }
 function deckCardMatchesColor(card, color) {
   if (!color) return true;
-  const colors = Array.isArray(card.colors) ? card.colors : [];
+  // The collection API serializes colors as "W,U" while catalog records may
+  // still provide arrays. Normalize both shapes before matching.
+  const colors = list(card.colors).map(value => value.toUpperCase());
   if (color === 'multicolor') return colors.length > 1;
   if (color === 'colorless') return colors.length === 0;
   return colors.includes(color);

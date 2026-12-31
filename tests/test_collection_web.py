@@ -441,7 +441,10 @@ class CollectionWebTests(unittest.TestCase):
         for color in ('White', 'Blue', 'Black', 'Red', 'Green', 'Multicolor', 'Colorless'):
             self.assertIn(f">{color}</option>", index_html)
         self.assertIn("deckCardMatchesColor(card, color)", app_script)
+        self.assertIn("list(card.colors).map(value => value.toUpperCase())", app_script)
         self.assertIn("colors.includes(color)", app_script)
+        self.assertIn("if (color === 'multicolor') return colors.length > 1", app_script)
+        self.assertIn("if (color === 'colorless') return colors.length === 0", app_script)
         self.assertIn("$('#deck-color-filter').addEventListener('change', renderDeckBuilder)", app_script)
 
     def test_deck_submission_preserves_front_card_only_when_it_is_in_the_deck(self):
