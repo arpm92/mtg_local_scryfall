@@ -74,7 +74,8 @@
             <button type="button" class="mana-color red" data-mana-color="R" aria-label="Red" aria-pressed="false">R</button>
             <button type="button" class="mana-color green" data-mana-color="G" aria-label="Green" aria-pressed="false">G</button>
           </div>
-          <p id="mana-color-help">Selected colors are all required. Combine these with Color set to Multicolor to find multicolor cards that include a color.</p>
+          <label class="mana-color-mode"><input id="filter-color-any" type="checkbox"><span>Match any selected color (OR)</span></label>
+          <p id="mana-color-help">By default, cards must include all selected colors. Check Match any selected color (OR) to include cards with at least one. Combine with Color set to Multicolor to keep results multicolor.</p>
         </fieldset>
         <p>These filters combine with each other and the filters above. For example, Oracle text <code>Legendary</code> plus Card type <code>creature</code>.</p>
       </details>

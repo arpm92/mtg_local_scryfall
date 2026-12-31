@@ -137,6 +137,7 @@ function applyFilters() {
     maxManaValue: $('#filter-mv-max').value,
   };
   const selectedColors = [...document.querySelectorAll('.mana-color[aria-pressed="true"]')].map(button => button.dataset.manaColor.toLowerCase());
+  const anySelectedColor = $('#filter-color-any').checked;
   const activeAdvancedCount = Object.values(advanced).filter(Boolean).length + selectedColors.length;
   const advancedCount = $('#advanced-filter-count');
   advancedCount.hidden = activeAdvancedCount === 0;
@@ -147,7 +148,9 @@ function applyFilters() {
     if (advanced.oracle && !normalize(card.oracleText).includes(advanced.oracle)) return false;
     if (advanced.type && !normalize(card.typeLine).includes(advanced.type)) return false;
     if (advanced.keyword && !normalize(card.keywords).includes(advanced.keyword)) return false;
-    if (!selectedColors.every(colorCode => list(card.colors).map(normalize).includes(colorCode))) return false;
+    const cardColors = list(card.colors).map(normalize);
+    if (selectedColors.length && anySelectedColor && !selectedColors.some(colorCode => cardColors.includes(colorCode))) return false;
+    if (selectedColors.length && !anySelectedColor && !selectedColors.every(colorCode => cardColors.includes(colorCode))) return false;
     if (advanced.minManaValue !== '' && Number(card.manaValue) < Number(advanced.minManaValue)) return false;
     if (advanced.maxManaValue !== '' && Number(card.manaValue) > Number(advanced.maxManaValue)) return false;
     if (color === 'Multicolor' && list(card.colors).length < 2) return false;
@@ -235,13 +238,14 @@ function openDeckCatalogCard(name) {
 search.addEventListener('input', applyFilters);
 ['filter-name', 'filter-oracle', 'filter-type', 'filter-keyword', 'filter-mv-min', 'filter-mv-max'].forEach(id => $(`#${id}`).addEventListener('input', applyFilters));
 controls.forEach(control => control.addEventListener('change', applyFilters));
-$('#clear').addEventListener('click', () => { search.value = ''; controls.slice(0,-1).forEach(x => x.value = ''); ['filter-name', 'filter-oracle', 'filter-type', 'filter-keyword', 'filter-mv-min', 'filter-mv-max'].forEach(id => $(`#${id}`).value = ''); document.querySelectorAll('.mana-color').forEach(button => button.setAttribute('aria-pressed', 'false')); applyFilters(); search.focus(); });
+$('#clear').addEventListener('click', () => { search.value = ''; controls.slice(0,-1).forEach(x => x.value = ''); ['filter-name', 'filter-oracle', 'filter-type', 'filter-keyword', 'filter-mv-min', 'filter-mv-max'].forEach(id => $(`#${id}`).value = ''); document.querySelectorAll('.mana-color').forEach(button => button.setAttribute('aria-pressed', 'false')); $('#filter-color-any').checked = false; applyFilters(); search.focus(); });
 document.querySelector('.mana-color-options').addEventListener('click', event => {
   const button = event.target.closest('.mana-color');
   if (!button) return;
   button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
   applyFilters();
 });
+$('#filter-color-any').addEventListener('change', applyFilters);
 $('#show-more').addEventListener('click', () => { state.visible += 60; render(); });
 grid.addEventListener('click', event => { const button = event.target.closest('[data-index]'); if (button) openCard(Number(button.dataset.index)); });
 $('#card-dialog .dialog-close').addEventListener('click', () => $('#card-dialog').close());
