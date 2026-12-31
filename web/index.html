@@ -103,9 +103,13 @@
         <div><p class="eyebrow">Deck architect</p><h1>Build from your collection</h1></div>
         <div class="deck-heading-actions"><span id="deck-count" class="deck-count">0 saved decks</span><button id="create-deck" class="primary-button" type="button">+ Create deck</button></div>
       </div>
-      <div class="deck-builder">
-        <aside class="deck-library"><h2>Saved decks</h2><div id="saved-decks"><p class="muted">No saved decks yet.</p></div></aside>
+      <section id="deck-lobby" class="deck-lobby" aria-label="Saved deck lobby">
+        <div class="deck-lobby-intro"><div><h2>Your decks</h2><p>Browse by format. Open a deck for its list, strategy, validation, and tools.</p></div><div class="deck-lobby-views" role="group" aria-label="Deck lobby layout"><button type="button" class="active" data-lobby-view="grid" aria-pressed="true">Gallery</button><button type="button" data-lobby-view="list" aria-pressed="false">List</button></div></div>
+        <div id="saved-decks"><p class="muted">No saved decks yet.</p></div>
+      </section>
+      <div id="deck-builder" class="deck-builder" hidden>
         <section id="deck-editor" class="deck-editor">
+          <button id="back-to-decks" class="back-to-decks" type="button">← All decks</button>
           <div class="deck-toolbar">
             <label>Name<input id="deck-name" value="New Deck" maxlength="100"></label>
             <label>Format<select id="deck-format"><option value="commander">Commander</option><option value="pauper">Pauper</option><option value="standard">Standard</option><option value="legacy">Legacy</option><option value="scanned">Scanned deck</option></select></label>

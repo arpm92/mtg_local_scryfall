@@ -1,4 +1,4 @@
-const state = { all: [], filtered: [], visible: 60, formats: {}, savedDecks: [], chatMessages: [], chatAvailable: false, chatModelsLoaded: false, deckView: 'grid', deckInfo: null, reservationDeck: null, validatedDeckFingerprint: null, deckValidation: null, buildMode: false, buildChecks: loadBuildChecks(), deck: {main: {}, sideboard: {}, commanders: {}} };
+const state = { all: [], filtered: [], visible: 60, formats: {}, savedDecks: [], chatMessages: [], chatAvailable: false, chatModelsLoaded: false, deckView: 'grid', deckLobbyView: 'grid', deckInfo: null, reservationDeck: null, validatedDeckFingerprint: null, deckValidation: null, buildMode: false, buildChecks: loadBuildChecks(), deck: {main: {}, sideboard: {}, commanders: {}} };
 const DEFAULT_CHAT_MODEL = 'gpt-5.6-luna';
 const $ = (selector) => document.querySelector(selector);
 const grid = $('#card-grid');
@@ -804,14 +804,16 @@ function onDeckFormatChange() {
   clearDeckValidation();
   renderDeckBuilder();
 }
-function newDeck() { closeHandTester(); clearDeckValidation(); state.deckInfo = null; state.reservationDeck = null; if ($('#deck-format').value === 'scanned') $('#deck-format').value = 'commander'; state.deck = {main: {}, sideboard: {}, commanders: {}}; $('#deck-name').value = 'New Deck'; $('#deck-status').textContent = ''; renderDeckBuilder(); }
+function showDeckEditor() { $('#deck-lobby').hidden = true; $('#deck-builder').hidden = false; }
+function showDeckLobby() { $('#deck-builder').hidden = true; $('#deck-lobby').hidden = false; }
+function newDeck() { closeHandTester(); clearDeckValidation(); showDeckEditor(); state.deckInfo = null; state.reservationDeck = null; if ($('#deck-format').value === 'scanned') $('#deck-format').value = 'commander'; state.deck = {main: {}, sideboard: {}, commanders: {}}; $('#deck-name').value = 'New Deck'; $('#deck-status').textContent = ''; renderDeckBuilder(); }
 function createNewDeck() {
   newDeck();
   $('#deck-status').textContent = 'Choose a format, add cards, then validate and save your deck.';
   $('#deck-editor').scrollIntoView({behavior: 'smooth', block: 'start'});
   $('#deck-name').focus();
 }
-function loadSavedDeck(deck) { closeHandTester(); clearDeckValidation(); state.buildMode = false; state.deckInfo = deck; state.reservationDeck = {name: deck.name, format: deck.format}; state.deck = {main: {...deck.main}, sideboard: {...(deck.sideboard || {})}, commanders: {...(deck.commanders || {})}}; $('#deck-name').value = deck.name; $('#deck-format').value = deck.format; $('#chat-deck').value = deck.name; renderDeckBuilder(); if (deck.format !== 'scanned') checkSavedDeck(deck); }
+function loadSavedDeck(deck) { showDeckEditor(); closeHandTester(); clearDeckValidation(); state.buildMode = false; state.deckInfo = deck; state.reservationDeck = {name: deck.name, format: deck.format}; state.deck = {main: {...deck.main}, sideboard: {...(deck.sideboard || {})}, commanders: {...(deck.commanders || {})}}; $('#deck-name').value = deck.name; $('#deck-format').value = deck.format; $('#chat-deck').value = deck.name; renderDeckBuilder(); if (deck.format !== 'scanned') checkSavedDeck(deck); }
 function exportCurrentDeck() {
   const deck = {...state.deck, name: $('#deck-name').value.trim() || 'deck'};
   const kind = $('#deck-export-format').value;
@@ -895,19 +897,25 @@ function renderSavedDecks() {
       ? `Scan · fits: ${(deck.compatible_formats || []).map(name => name[0].toUpperCase() + name.slice(1)).join(', ') || 'choose a format to validate'}`
       : `Saved as ${escapeHtml(deck.format)}`;
     const built = Boolean(deck.built_with_cards);
-    return `<div class="saved-deck-row"><button class="saved-deck" data-saved="${index}">${escapeHtml(deck.name)}<small>${built ? 'Physical deck' : 'Digital list'} · ${formatText} · ${validation} · ${primer}</small></button><label class="saved-deck-built-toggle" title="Mark this deck as assembled with physical cards"><input type="checkbox" data-built-deck="${index}" aria-label="Mark ${escapeHtml(deck.name)} as built with physical cards" ${built ? 'checked' : ''}><span>Built</span></label><button class="delete-deck" type="button" data-delete-deck="${index}" aria-label="Delete ${escapeHtml(deck.name)}" title="Delete deck">×</button></div>`;
+    const names = [...Object.keys(deck.commanders || {}), ...Object.keys(deck.main || {})];
+    const faceName = names.find(name => Number(deck.commanders?.[name]) > 0) || names[0] || '';
+    const face = deck.display_cards?.[faceName];
+    const art = face?.imageUrl ? `<img class="lobby-card-face" src="${escapeHtml(face.imageUrl)}" alt="${escapeHtml(faceName)}" loading="lazy">` : `<div class="lobby-card-face lobby-card-placeholder"><span>${escapeHtml(faceName || 'Deck list')}</span></div>`;
+    const total = [...Object.values(deck.commanders || {}), ...Object.values(deck.main || {}), ...Object.values(deck.sideboard || {})].reduce((sum, count) => sum + Number(count || 0), 0);
+    return `<article class="saved-deck-card ${built ? 'is-built' : ''}"><button class="saved-deck-face" type="button" data-saved="${index}" aria-label="Open ${escapeHtml(deck.name)}">${art}<span class="lobby-face-shade"></span><span class="lobby-face-format">${escapeHtml(deck.format)}</span><strong class="lobby-face-title">${escapeHtml(deck.name)}</strong></button><div class="saved-deck-card-info"><button class="saved-deck-open" type="button" data-saved="${index}">${escapeHtml(deck.name)}</button><span class="lobby-card-count">${total} cards · ${formatText}</span><span class="lobby-card-status">${validation} · ${primer}</span><div class="saved-deck-card-actions"><label class="saved-deck-built-toggle" title="Toggle whether this deck is assembled with physical cards"><input type="checkbox" data-built-deck="${index}" aria-label="Built with physical cards: ${escapeHtml(deck.name)}" ${built ? 'checked' : ''}><span>${built ? 'Built with cards' : 'Digital deck'}</span></label><button class="delete-deck" type="button" data-delete-deck="${index}" aria-label="Delete ${escapeHtml(deck.name)}" title="Delete deck">×</button></div></div></article>`;
   };
   const sections = formats.map(([format, label]) => {
     const matches = state.savedDecks.map((deck, index) => ({deck, index}))
       .filter(({deck}) => (deck.compatible_formats || [deck.format]).includes(format));
-    return `<details class="saved-deck-format-section" open><summary>${label}<span>${matches.length}</span></summary>${matches.map(({deck, index}) => row(deck, index)).join('') || '<p class="muted">No compatible saved decks.</p>'}</details>`;
+    return `<section class="saved-deck-format-section"><h3>${label}<span>${matches.length}</span></h3><div class="saved-deck-group">${matches.map(({deck, index}) => row(deck, index)).join('') || '<p class="muted">No compatible saved decks.</p>'}</div></section>`;
   });
   const scanned = state.savedDecks.map((deck, index) => ({deck, index})).filter(({deck}) => deck.format === 'scanned' && !(deck.compatible_formats || []).length);
-  if (scanned.length) sections.push(`<details class="saved-deck-format-section"><summary>Scanned / unclassified<span>${scanned.length}</span></summary>${scanned.map(({deck, index}) => row(deck, index)).join('')}</details>`);
+  if (scanned.length) sections.push(`<section class="saved-deck-format-section"><h3>Scanned / unclassified<span>${scanned.length}</span></h3><div class="saved-deck-group">${scanned.map(({deck, index}) => row(deck, index)).join('')}</div></section>`);
   const unclassified = state.savedDecks.map((deck, index) => ({deck, index}))
     .filter(({deck}) => deck.format !== 'scanned' && !(deck.compatible_formats || [deck.format]).length);
-  if (unclassified.length) sections.push(`<details class="saved-deck-format-section"><summary>Needs legality review<span>${unclassified.length}</span></summary>${unclassified.map(({deck, index}) => row(deck, index)).join('')}</details>`);
+  if (unclassified.length) sections.push(`<section class="saved-deck-format-section"><h3>Needs legality review<span>${unclassified.length}</span></h3><div class="saved-deck-group">${unclassified.map(({deck, index}) => row(deck, index)).join('')}</div></section>`);
   $('#saved-decks').innerHTML = sections.join('') || '<p class="muted">No saved decks yet.</p>';
+  $('#saved-decks').classList.toggle('is-list', state.deckLobbyView === 'list');
   const picker = $('#chat-deck'); const selected = picker.value;
   picker.innerHTML = '<option value="">Collection / general question</option>' + state.savedDecks.map(deck => `<option value="${escapeHtml(deck.name)}">${escapeHtml(deck.name)} (${escapeHtml(deck.format)})</option>`).join('');
   if (state.savedDecks.some(deck => deck.name === selected)) picker.value = selected;
@@ -943,8 +951,8 @@ async function setDeckBuilt(index, built) {
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Could not update the deck built status.');
-    state.savedDecks[index] = result.deck;
     await reloadCollection();
+    state.savedDecks = await fetch('/api/decks').then(response => { if (!response.ok) throw new Error('Status saved, but the deck list could not be refreshed.'); return response.json(); });
     renderSavedDecks(); renderDeckBuilder();
     $('#deck-status').className = 'deck-status success';
     $('#deck-status').textContent = built
@@ -1328,6 +1336,8 @@ $('#cancel-simulation').addEventListener('click', () => simulationDialog.close()
 $('#simulation-form').addEventListener('submit', startSimulation);
 $('#saved-decks').addEventListener('click', event => { const remove = event.target.closest('[data-delete-deck]'); const button = event.target.closest('[data-saved]'); if (remove) deleteDeck(Number(remove.dataset.deleteDeck)); else if (button) loadSavedDeck(state.savedDecks[Number(button.dataset.saved)]); });
 $('#saved-decks').addEventListener('change', event => { const checkbox = event.target.closest('[data-built-deck]'); if (checkbox) setDeckBuilt(Number(checkbox.dataset.builtDeck), checkbox.checked); });
+$('#back-to-decks').addEventListener('click', () => { showDeckLobby(); window.scrollTo({top: 0, behavior: 'smooth'}); });
+document.querySelectorAll('[data-lobby-view]').forEach(button => button.addEventListener('click', () => { state.deckLobbyView = button.dataset.lobbyView; document.querySelectorAll('[data-lobby-view]').forEach(item => { const active = item === button; item.classList.toggle('active', active); item.setAttribute('aria-pressed', String(active)); }); renderSavedDecks(); }));
 function renderChat() {
   const log = $('#chat-messages');
   const draftStatus = deck => !deck.validation ? 'Draft'

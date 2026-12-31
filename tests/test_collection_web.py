@@ -130,6 +130,9 @@ class CollectionWebTests(unittest.TestCase):
         stylesheet = (Path(web.ROOT) / "web" / "styles.css").read_text(encoding="utf-8")
 
         self.assertIn('id="create-deck"', index)
+        self.assertIn('id="deck-lobby"', index)
+        self.assertIn('id="back-to-decks"', index)
+        self.assertIn('data-lobby-view="list"', index)
         self.assertIn("compatible_formats", app_script)
         self.assertIn("saved-deck-format-section", app_script)
         self.assertIn("$('#create-deck').addEventListener('click', createNewDeck)", app_script)
@@ -140,6 +143,7 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn("allocation_report", app_script)
         self.assertIn("data-built-deck", app_script)
         self.assertIn("/api/decks/built", app_script)
+        self.assertIn("showDeckEditor()", app_script)
 
     def test_validation_results_render_as_card_note_location_table(self):
         app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
@@ -713,8 +717,8 @@ class CollectionWebTests(unittest.TestCase):
         stylesheet = (web.ROOT / "web" / "styles.css").read_text(encoding="utf-8")
 
         self.assertIn("@media (max-width: 1000px)", stylesheet)
-        self.assertIn(".deck-library { display: block;", stylesheet)
-        self.assertIn("#saved-decks { display: grid;", stylesheet)
+        self.assertIn(".saved-deck-group { grid-template-columns: repeat(auto-fill", stylesheet)
+        self.assertIn("#saved-decks.is-list .saved-deck-group", stylesheet)
         self.assertIn(".chat-messages { min-height: 34dvh;", stylesheet)
         self.assertIn(".chat-form { grid-template-columns: minmax(0, 1fr) auto;", stylesheet)
 
@@ -1092,6 +1096,17 @@ class CollectionWebTests(unittest.TestCase):
                 with urlopen("http://127.0.0.1:{}/api/decks".format(server.server_port)) as response:
                     saved = json.loads(response.read())
                 self.assertTrue(saved[0]["built_with_cards"])
+                request = Request(
+                    "http://127.0.0.1:{}/api/decks/built".format(server.server_port),
+                    data=json.dumps({"name": "Red practice list", "format": "pauper", "built": False}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urlopen(request) as response:
+                    result = json.loads(response.read())
+                self.assertFalse(result["built"])
+                with urlopen("http://127.0.0.1:{}/api/decks".format(server.server_port)) as response:
+                    saved = json.loads(response.read())
+                self.assertFalse(saved[0]["built_with_cards"])
             finally:
                 server.shutdown()
                 server.server_close()
