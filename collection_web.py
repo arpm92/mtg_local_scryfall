@@ -223,6 +223,7 @@ def deck_from_submission(submitted):
         "sideboard": submitted.get("sideboard") or {},
         "commanders": submitted.get("commanders") or {},
         "front_card": str(submitted.get("front_card") or "").strip()[:160],
+        "proxy_cards": submitted.get("proxy_cards") or {},
         "colors": submitted.get("colors") or [],
         "archetype": str(submitted.get("archetype") or "Website build")[:100],
         "power_target": str(submitted.get("power_target") or "")[:100],
@@ -245,6 +246,15 @@ def deck_from_submission(submitted):
         deck[section] = {
             str(card): int(count) for card, count in deck[section].items() if int(count) > 0
         }
+    proxy_cards = deck["proxy_cards"]
+    if not isinstance(proxy_cards, dict):
+        raise ValueError("Proxy card selections must be a card/boolean object.")
+    selected_names = {name for section in ("main", "sideboard", "commanders")
+                      for name in deck[section]}
+    deck["proxy_cards"] = {
+        str(card): True for card, is_proxy in proxy_cards.items()
+        if str(card) in selected_names and is_proxy is True
+    }
     if deck["format"] == "commander" or deck["front_card"] not in (deck["main"] | deck["sideboard"]):
         deck["front_card"] = ""
     return deck
@@ -282,8 +292,13 @@ def validate_deck_allocations(deck, cards, existing_decks, architect):
                 "totalOwned": 0, "available": 0, "reservedByDeck": [],
             })
     needed = {}
+    proxy_cards = deck.get("proxy_cards") or {}
+    if not isinstance(proxy_cards, dict):
+        proxy_cards = {}
     for section in ("main", "sideboard", "commanders"):
         for card_name, raw_count in (deck.get(section) or {}).items():
+            if proxy_cards.get(card_name):
+                continue
             key = re.sub(r"\s+", " ", str(card_name)).strip().casefold()
             needed[key] = needed.get(key, 0) + max(0, int(raw_count))
 
@@ -981,6 +996,7 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                 return
             if path not in ("/api/decks", "/api/decks/validate", "/api/decks/analysis",
                             "/api/decks/built",
+                            "/api/decks/proxies",
                             "/api/chat", "/api/import", "/api/import/undo", "/api/simulations"):
                 self.send_error(404, "Not found")
                 return
@@ -990,6 +1006,7 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                           "/api/decks/validate": 2_000_000,
                           "/api/decks/analysis": 2_000_000,
                           "/api/decks/built": 10_000,
+                          "/api/decks/proxies": 10_000,
                           "/api/import": 20_000_000, "/api/import/undo": 10_000,
                           "/api/simulations": 100_000}
                 if length <= 0 or length > limits[path]:
@@ -1031,6 +1048,30 @@ def make_handler(payload, architect=None, engine_cards=None, auth_username="", a
                         self.save_deck_bundle(deck)
                     self.refresh_collection()
                     self.send_json(200, {"deck": deck, "built": built})
+                    return
+                if path == "/api/decks/proxies":
+                    name = str(submitted.get("name") or "").strip()
+                    format_name = str(submitted.get("format") or "").casefold()
+                    card_name = str(submitted.get("card") or "").strip()
+                    is_proxy = submitted.get("proxy")
+                    if not name or not format_name or not card_name or not isinstance(is_proxy, bool):
+                        raise ValueError("Choose a saved deck, card, and proxy status.")
+                    deck = next((item for item in self.saved_decks()
+                                 if item.get("name") == name
+                                 and str(item.get("format") or "").casefold() == format_name), None)
+                    if not deck:
+                        self.send_json(404, {"error": "Saved deck not found."})
+                        return
+                    if not any(card_name in (deck.get(section) or {})
+                               for section in ("main", "sideboard", "commanders")):
+                        raise ValueError("That card is not in this deck.")
+                    proxy_cards = deck.setdefault("proxy_cards", {})
+                    if is_proxy:
+                        proxy_cards[card_name] = True
+                    else:
+                        proxy_cards.pop(card_name, None)
+                    self.save_deck_bundle(deck)
+                    self.send_json(200, {"deck": deck, "proxy": is_proxy, "card": card_name})
                     return
                 if path == "/api/decks/validate":
                     if not architect:

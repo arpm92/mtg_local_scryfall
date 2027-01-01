@@ -297,6 +297,9 @@ class CollectionDatabase:
             (format_name, name, json.dumps(deck, ensure_ascii=False), source_path, created, now))
         db.execute("DELETE FROM deck_cards WHERE format=? AND deck_name=?", (format_name, name))
         reserves = deck.get("ownership_mode") != "proposal"
+        proxies = deck.get("proxy_cards") or {}
+        if not isinstance(proxies, dict):
+            proxies = {}
         for section in ("main", "sideboard", "commanders"):
             entries = deck.get(section) or {}
             if not isinstance(entries, dict):
@@ -309,7 +312,8 @@ class CollectionDatabase:
                 if quantity > 0:
                     db.execute("""INSERT INTO deck_cards(format, deck_name, section,
                         card_name, quantity, reserves_collection) VALUES(?, ?, ?, ?, ?, ?)""",
-                        (format_name, name, section, str(card_name), quantity, int(reserves)))
+                        (format_name, name, section, str(card_name), quantity,
+                         int(reserves and not proxies.get(card_name))))
 
     def _insert_legacy_import(self, db, entry):
         key = str(entry.get("key") or "").strip()

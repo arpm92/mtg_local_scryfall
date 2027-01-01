@@ -28,6 +28,27 @@ class CollectionWebTests(unittest.TestCase):
 
         self.assertIn("$('#card-dialog .dialog-close').addEventListener('click'", app_script)
 
+    def test_deck_proxy_controls_ribbon_build_status_and_export(self):
+        app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
+        styles = (Path(web.ROOT) / "web" / "styles.css").read_text(encoding="utf-8")
+        index = (Path(web.ROOT) / "web" / "index.html").read_text(encoding="utf-8")
+
+        self.assertIn('id="deck-proxy-toggle"', app_script)
+        self.assertIn('class="deck-proxy-ribbon">PROXY</span>', app_script)
+        self.assertIn("!isProxyCard(name)", app_script)
+        self.assertIn("isProxyCard(name)) && Number(count) > 0", app_script)
+        self.assertIn("/api/decks/proxies", app_script)
+        self.assertIn('id="export-proxy-cards"', index)
+        self.assertIn(".deck-proxy-ribbon", styles)
+
+    def test_deck_submission_preserves_only_proxy_flags_for_cards_in_deck(self):
+        deck = web.deck_from_submission({
+            "name": "Proxy fixture", "format": "legacy", "main": {"Abrade": 2},
+            "proxy_cards": {"Abrade": True, "Missing Card": True, "Other": False},
+        })
+
+        self.assertEqual(deck["proxy_cards"], {"Abrade": True})
+
     def test_collection_has_legendary_creature_commander_filter(self):
         index = (Path(web.ROOT) / "web" / "index.html").read_text(encoding="utf-8")
         app_script = (Path(web.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
@@ -798,7 +819,7 @@ class CollectionWebTests(unittest.TestCase):
         self.assertIn('id="build-deck-progress"', index)
         self.assertIn("data-build-card=", app_script)
         self.assertIn("mtg-deck-build-checks-v1", app_script)
-        self.assertIn("Each checkbox marks all copies", app_script)
+        self.assertIn("cards are physical and collected", app_script)
         self.assertIn(".deck-build-check", stylesheet)
 
     def test_chat_model_picker_defaults_to_gpt_5_6_luna(self):
@@ -1174,6 +1195,45 @@ class CollectionWebTests(unittest.TestCase):
                 with urlopen("http://127.0.0.1:{}/api/decks".format(server.server_port)) as response:
                     saved = json.loads(response.read())
                 self.assertFalse(saved[0]["built_with_cards"])
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
+    def test_saved_deck_proxy_status_persists_and_can_be_cleared(self):
+        database = CollectionDatabase(self.root / "outputs" / "mtg_collection.sqlite3")
+        database.initialize(base_rows=[])
+        database.save_deck({"name": "Proxy practice", "format": "legacy",
+                            "main": {"Abrade": 2}, "sideboard": {}, "commanders": {}})
+        architect = web.load_architect()
+        with patch.object(web, "ROOT", self.root):
+            server = ThreadingHTTPServer(("127.0.0.1", 0), web.make_handler(
+                {}, architect=architect, import_store=database, collection_database=database
+            ))
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with patch.object(architect, "save_bundle", return_value={}):
+                    request = Request(
+                        "http://127.0.0.1:{}/api/decks/proxies".format(server.server_port),
+                        data=json.dumps({"name": "Proxy practice", "format": "legacy",
+                                         "card": "Abrade", "proxy": True}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                    )
+                    with urlopen(request) as response:
+                        result = json.loads(response.read())
+                    self.assertTrue(result["deck"]["proxy_cards"]["Abrade"])
+
+                    request = Request(
+                        "http://127.0.0.1:{}/api/decks/proxies".format(server.server_port),
+                        data=json.dumps({"name": "Proxy practice", "format": "legacy",
+                                         "card": "Abrade", "proxy": False}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                    )
+                    with urlopen(request) as response:
+                        result = json.loads(response.read())
+                self.assertNotIn("Abrade", result["deck"]["proxy_cards"])
+                self.assertEqual(database.decks()[0]["proxy_cards"], {})
             finally:
                 server.shutdown()
                 server.server_close()

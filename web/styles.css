@@ -277,6 +277,7 @@ kbd { color: var(--muted); border: 1px solid var(--line); border-radius: 4px; pa
 .deck-visual-card img, .deck-art-fallback { display: block; width: 100%; aspect-ratio: 488/680; object-fit: cover; }
 .deck-art-fallback { padding: 12px; background: linear-gradient(145deg,#343a43,#13161b); font: 700 13px/1.25 Georgia,serif; text-align: left; }
 .deck-ownership-ribbon { position: absolute; top: 8px; right: 6px; z-index: 3; padding: 4px 6px; color: #fff; background: #9f332e; border: 1px solid #ffd2cd; border-radius: 4px; box-shadow: 0 2px 6px #000b; font-size: 8px; font-weight: 900; letter-spacing: .04em; line-height: 1; }
+.deck-proxy-ribbon { position: absolute; top: 8px; right: 6px; z-index: 3; padding: 4px 7px; color: #16130d; background: #f0bf5a; border: 1px solid #fff0c1; border-radius: 4px; box-shadow: 0 2px 7px #000c; font-size: 9px; font-weight: 950; letter-spacing: .06em; line-height: 1; transform: rotate(2deg); }
 .deck-card-oracle { margin-top: 5px; color: var(--muted); font-size: 11px; }
 .deck-card-oracle summary { color: var(--accent-2); cursor: pointer; }
 .deck-card-oracle p { margin: 4px 0; white-space: pre-line; line-height: 1.4; }
@@ -464,6 +465,11 @@ dialog::backdrop { background: #050608d9; backdrop-filter: blur(4px); }
 .scanned-commander-toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
 .deck-front-toggle { display: flex; align-items: center; gap: 9px; width: fit-content; margin: -8px 0 18px; padding: 10px 12px; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; font-weight: 700; cursor: pointer; }
 .deck-front-toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+.deck-proxy-toggle { display: grid; grid-template-columns: 20px auto; align-items: center; gap: 2px 9px; width: fit-content; margin: -8px 0 18px; padding: 10px 12px; color: var(--text); background: #3a2f1a; border: 1px solid #97743c; border-radius: 8px; font-weight: 750; cursor: pointer; }
+.deck-proxy-toggle input { grid-row: span 2; width: 18px; height: 18px; accent-color: #efbd55; }
+.deck-proxy-toggle small { color: #e4ce9d; font-size: 11px; font-weight: 500; }
+.deck-build-check.is-proxy { color: #f1c968; }
+.deck-build-check.is-proxy input { opacity: .65; }
 .printing-title { margin: 22px 0 8px; font-size: 14px; }
 .printing-list { width: 100%; border-collapse: collapse; color: var(--muted); font-size: 12px; }
 .printing-list th, .printing-list td { padding: 6px 5px; border-bottom: 1px solid var(--line); text-align: left; }

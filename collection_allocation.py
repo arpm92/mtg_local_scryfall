@@ -50,6 +50,9 @@ def summarize_allocations(cards, decks):
         deck_name = str(deck.get("name") or "Unnamed deck")
         deck_format = str(deck.get("format") or "")
         built_with_cards = bool(deck.get("built_with_cards"))
+        proxies = deck.get("proxy_cards") or {}
+        if not isinstance(proxies, Mapping):
+            proxies = {}
         for section in SECTIONS:
             entries = deck.get(section) or {}
             if not isinstance(entries, Mapping):
@@ -57,7 +60,7 @@ def summarize_allocations(cards, decks):
             for name, raw_count in entries.items():
                 key = _card_key(name)
                 count = _positive_count(raw_count)
-                if key and count:
+                if key and count and not proxies.get(name):
                     if built_with_cards:
                         deck_key = (deck_name, deck_format)
                         built_locations[key][deck_key] += count

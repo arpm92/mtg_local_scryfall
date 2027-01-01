@@ -85,6 +85,19 @@ class CollectionAllocationTests(unittest.TestCase):
              "quantity": 1, "builtWithCards": True},
         ])
 
+    def test_proxy_cards_do_not_reserve_or_show_as_physical_deck_locations(self):
+        result = annotate_card_availability(
+            [{"name": "Abrade", "quantity": 1}],
+            [{"name": "Proxy list", "format": "legacy", "built_with_cards": True,
+              "main": {"Abrade": 1}, "proxy_cards": {"Abrade": True}}],
+        )
+
+        availability = result[0]["availability"]
+        self.assertEqual(availability["reserved"], 0)
+        self.assertEqual(availability["available"], 1)
+        self.assertEqual(availability["reservedByDeck"], [])
+        self.assertEqual(availability["builtDeckLocations"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

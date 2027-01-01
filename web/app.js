@@ -1,4 +1,4 @@
-const state = { all: [], filtered: [], visible: 60, formats: {}, savedDecks: [], chatMessages: [], chatAvailable: false, chatModelsLoaded: false, deckView: 'grid', deckLobbyView: 'grid', deckInfo: null, deckEditorActive: false, deckFrontCard: '', reservationDeck: null, validatedDeckFingerprint: null, deckValidation: null, buildMode: false, buildChecks: loadBuildChecks(), deck: {main: {}, sideboard: {}, commanders: {}} };
+const state = { all: [], filtered: [], visible: 60, formats: {}, savedDecks: [], chatMessages: [], chatAvailable: false, chatModelsLoaded: false, deckView: 'grid', deckLobbyView: 'grid', deckInfo: null, deckEditorActive: false, deckFrontCard: '', activeDeckProxyCard: '', reservationDeck: null, validatedDeckFingerprint: null, deckValidation: null, buildMode: false, buildChecks: loadBuildChecks(), deck: {main: {}, sideboard: {}, commanders: {}, proxy_cards: {}} };
 const DEFAULT_CHAT_MODEL = 'gpt-5.6-luna';
 const $ = (selector) => document.querySelector(selector);
 const grid = $('#card-grid');
@@ -199,8 +199,9 @@ function cardArtMarkup(card, label) {
     ${backImageUrl ? '<button class="card-side-toggle" id="card-art-toggle" type="button" aria-pressed="false">Show reverse side</button>' : ''}
   </div>`;
 }
-function openCard(index) {
+function openCard(index, deckCardName = '') {
   const card = state.all.find(item => item.index === index); if (!card) return;
+  state.activeDeckProxyCard = deckCardName && ownedInDeck(deckCardName) ? deckCardName : '';
   const scannedCommanderCandidate = isScannedSource() && $('#deck-format').value === 'commander'
     && Boolean(card.commanderCandidate)
     && Boolean(state.deck.main[card.name] || state.deck.commanders[card.name]);
@@ -208,6 +209,7 @@ function openCard(index) {
     ? `<label class="scanned-commander-toggle"><input id="scanned-commander-toggle" type="checkbox" data-commander-card="${escapeHtml(card.name)}" ${state.deck.commanders[card.name] ? 'checked' : ''}><span>Set as commander for this deck scan</span></label>`
     : '';
   const frontControl = deckFrontControl(card.name);
+  const proxyControl = deckProxyControl(state.activeDeckProxyCard);
   const tags = [card.rarity, card.foil, card.language, `MV ${card.manaValue}`, card.commander === 'legal' ? 'Commander legal' : 'Not Commander legal'].filter(Boolean);
   const availability = card.availability || {totalOwned: card.quantity, reserved: 0, available: card.quantity, shortage: 0, reservedByDeck: []};
   const reservations = availability.reservedByDeck.map(item => `<li><span>${escapeHtml(item.name)}<small class="deck-physical-status ${item.builtWithCards ? 'is-built' : 'is-digital'}">${item.builtWithCards ? 'Built with physical cards' : 'Digital decklist'}</small></span><b>${item.quantity} reserved</b></li>`).join('');
@@ -223,7 +225,7 @@ function openCard(index) {
   const sourceView = `<section class="card-sources"><h3>Where to find it</h3>${sourceRows ? `<ul>${sourceRows}</ul>` : '<p class="muted">No import source details are available for this card.</p>'}</section>`;
   const art = cardArtMarkup(card, card.name);
   const rows = card.printings.map(p => `<tr><td>${p.imageUrl ? `<a class="printing-image-link" href="${escapeHtml(p.scryfallUrl || p.imageUrl)}" target="_blank" rel="noopener" title="Open this exact printing"><img class="printing-image" src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(card.name)} ${escapeHtml(p.setCode)} printing" loading="lazy"></a>` : ''}</td><td>${escapeHtml(p.setCode.toUpperCase())} #${escapeHtml(p.collectorNumber)}</td><td>${escapeHtml(p.rarity)}</td><td>${escapeHtml(p.foil || 'normal')}</td><td>${escapeHtml(p.language)}</td><td>&times;${p.quantity}</td></tr>`).join('');
-  $('#dialog-content').innerHTML = `<div class="dialog-layout">${art}<div class="dialog-copy"><h2>${escapeHtml(card.name)}</h2><p class="dialog-meta">${card.printings.length} owned printing${card.printings.length === 1 ? '' : 's'} · ${card.quantity} copies</p>${commanderControl}${frontControl}<p>${escapeHtml(card.manaCost)}</p><p class="dialog-type">${escapeHtml(card.typeLine)}</p><p class="dialog-rules">${escapeHtml(card.oracleText) || '<i>No rules text</i>'}</p><div class="dialog-tags">${tags.map(x => `<span>${escapeHtml(x)}</span>`).join('')}</div>${availabilityView}${sourceView}<h3 class="printing-title">Owned printings</h3><table class="printing-list"><thead><tr><th>Art</th><th>Printing</th><th>Rarity</th><th>Finish</th><th>Lang</th><th>Qty</th></tr></thead><tbody>${rows}</tbody></table>${card.scryfallUrl ? `<p><a class="scryfall-link" href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Open on Scryfall ↗</a></p>` : ''}</div></div>`;
+  $('#dialog-content').innerHTML = `<div class="dialog-layout">${art}<div class="dialog-copy"><h2>${escapeHtml(card.name)}</h2><p class="dialog-meta">${card.printings.length} owned printing${card.printings.length === 1 ? '' : 's'} · ${card.quantity} copies</p>${commanderControl}${frontControl}${proxyControl}<p>${escapeHtml(card.manaCost)}</p><p class="dialog-type">${escapeHtml(card.typeLine)}</p><p class="dialog-rules">${escapeHtml(card.oracleText) || '<i>No rules text</i>'}</p><div class="dialog-tags">${tags.map(x => `<span>${escapeHtml(x)}</span>`).join('')}</div>${availabilityView}${sourceView}<h3 class="printing-title">Owned printings</h3><table class="printing-list"><thead><tr><th>Art</th><th>Printing</th><th>Rarity</th><th>Finish</th><th>Lang</th><th>Qty</th></tr></thead><tbody>${rows}</tbody></table>${card.scryfallUrl ? `<p><a class="scryfall-link" href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Open on Scryfall ↗</a></p>` : ''}</div></div>`;
   $('#card-dialog').showModal();
 }
 function openDeckCatalogCard(name) {
@@ -235,7 +237,9 @@ function openDeckCatalogCard(name) {
   const status = shortage ? (owned ? `Short ${shortage} copies` : 'Not owned') : 'Owned';
   const art = cardArtMarkup(card, name);
   const frontControl = deckFrontControl(card.name);
-  $('#dialog-content').innerHTML = `<div class="dialog-layout">${art}<div class="dialog-copy"><h2>${escapeHtml(card.name)}</h2><p class="dialog-meta">${escapeHtml(status)} · Scryfall Oracle data</p>${frontControl}<p>${escapeHtml(card.manaCost || '')} · MV ${Number(card.manaValue || 0)}</p><p class="dialog-type">${escapeHtml(card.typeLine || '')}</p><p class="dialog-rules">${escapeHtml(card.oracleText || '') || '<i>No rules text</i>'}</p>${card.scryfallUrl ? `<p><a class="scryfall-link" href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Open on Scryfall ↗</a></p>` : ''}</div></div>`;
+  state.activeDeckProxyCard = ownedInDeck(name) ? name : '';
+  const proxyControl = deckProxyControl(state.activeDeckProxyCard);
+  $('#dialog-content').innerHTML = `<div class="dialog-layout">${art}<div class="dialog-copy"><h2>${escapeHtml(card.name)}</h2><p class="dialog-meta">${escapeHtml(status)} · Scryfall Oracle data</p>${frontControl}${proxyControl}<p>${escapeHtml(card.manaCost || '')} · MV ${Number(card.manaValue || 0)}</p><p class="dialog-type">${escapeHtml(card.typeLine || '')}</p><p class="dialog-rules">${escapeHtml(card.oracleText || '') || '<i>No rules text</i>'}</p>${card.scryfallUrl ? `<p><a class="scryfall-link" href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Open on Scryfall ↗</a></p>` : ''}</div></div>`;
   $('#card-dialog').showModal();
 }
 
@@ -470,6 +474,52 @@ function deckFrontControl(name) {
   if (!state.deckEditorActive || $('#deck-format').value === 'commander' || !ownedInDeck(name)) return '';
   return `<label class="deck-front-toggle"><input id="deck-front-toggle" type="checkbox" data-deck-front-card="${escapeHtml(name)}" ${state.deckFrontCard === name ? 'checked' : ''}><span>Use as deck front</span></label>`;
 }
+function isProxyCard(name) { return Boolean((state.deck.proxy_cards || {})[name]); }
+function deckProxyControl(name) {
+  if (!name || !state.deckEditorActive || !ownedInDeck(name)) return '';
+  return `<label class="deck-proxy-toggle"><input id="deck-proxy-toggle" type="checkbox" data-proxy-card="${escapeHtml(name)}" ${isProxyCard(name) ? 'checked' : ''}><span>Proxy card</span><small>Mark this deck card as a proxy</small></label>`;
+}
+async function setDeckCardProxy(name, proxy) {
+  if (!name) return;
+  const previous = isProxyCard(name);
+  if (!state.deck.proxy_cards) state.deck.proxy_cards = {};
+  if (proxy) state.deck.proxy_cards[name] = true;
+  else delete state.deck.proxy_cards[name];
+  if (proxy) {
+    for (const section of ['commanders', 'main', 'sideboard']) {
+      const checks = state.buildChecks[buildDeckKey()];
+      if (checks) delete checks[buildEntryKey(section, name)];
+    }
+    saveBuildChecks();
+  }
+  if (state.deckInfo) {
+    state.deckInfo.proxy_cards = {...state.deck.proxy_cards};
+    const saved = state.savedDecks.find(item => item.name === state.deckInfo.name && item.format === state.deckInfo.format);
+    if (saved) {
+      try {
+        const response = await fetch('/api/decks/proxies', {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({name: state.deckInfo.name, format: state.deckInfo.format, card: name, proxy})});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not save proxy status.');
+        state.deckInfo = result.deck;
+        state.deck.proxy_cards = {...(result.deck.proxy_cards || {})};
+        const index = state.savedDecks.findIndex(item => item.name === result.deck.name && item.format === result.deck.format);
+        if (index >= 0) state.savedDecks[index] = result.deck;
+        renderSavedDecks();
+      } catch (error) {
+        if (previous) state.deck.proxy_cards[name] = true; else delete state.deck.proxy_cards[name];
+        state.deckInfo.proxy_cards = {...state.deck.proxy_cards};
+        const checkbox = $('#deck-proxy-toggle'); if (checkbox) checkbox.checked = previous;
+        $('#deck-status').className = 'deck-status error'; $('#deck-status').textContent = error.message;
+        return;
+      }
+    }
+  }
+  renderDeckBuilder();
+  const checkbox = $('#deck-proxy-toggle'); if (checkbox) checkbox.checked = proxy;
+  $('#deck-status').className = 'deck-status success';
+  $('#deck-status').textContent = proxy ? `${name} marked as a proxy for this deck.` : `${name} marked as a real card for this deck.`;
+}
 function chooseDeckFront(name) {
   state.deckFrontCard = name && ownedInDeck(name) ? name : '';
 }
@@ -485,15 +535,16 @@ function deckVisualCard(name, count, section) {
   const art = card?.imageUrl
     ? `<img src="${escapeHtml(card.imageUrl)}" alt="${escapeHtml(name)}" loading="lazy">`
     : `<span class="deck-art-fallback">${escapeHtml(name)}</span>`;
-  const preview = Number.isInteger(card?.index) ? `data-preview-index="${card.index}"` : card ? `data-deck-card="${escapeHtml(name)}"` : '';
+  const preview = Number.isInteger(card?.index) ? `data-preview-index="${card.index}" data-deck-proxy-card="${escapeHtml(name)}"` : card ? `data-deck-card="${escapeHtml(name)}"` : '';
   const actions = state.deckInfo?.format === 'scanned' ? '' : `<span class="deck-card-actions"><button type="button" data-remove="${section}" data-card="${escapeHtml(name)}" aria-label="Remove ${escapeHtml(name)}">−</button><button type="button" data-add="${section}" data-card="${escapeHtml(name)}" aria-label="Add another ${escapeHtml(name)}">+</button></span>`;
   const status = deckOwnershipStatus(name, count);
+  const proxy = isProxyCard(name);
   const oracle = card?.oracleText ? `<details class="deck-card-oracle"><summary>Oracle text</summary><p>${escapeHtml(card.oracleText)}</p>${card.scryfallUrl ? `<a href="${escapeHtml(card.scryfallUrl)}" target="_blank" rel="noopener">Scryfall</a>` : ''}</details>` : '';
-  const buildCheck = state.buildMode && state.deckInfo ? `<label class="deck-build-check"><input type="checkbox" data-build-section="${section}" data-build-card="${escapeHtml(name)}" ${isBuildEntryChecked(section, name) ? 'checked' : ''}><span>Collected</span>${count > 1 ? `<b>×${count}</b>` : ''}</label>` : '';
+  const buildCheck = state.buildMode && state.deckInfo ? `<label class="deck-build-check ${proxy ? 'is-proxy' : ''}"><input type="checkbox" data-build-section="${section}" data-build-card="${escapeHtml(name)}" ${isBuildEntryChecked(section, name) && !proxy ? 'checked' : ''} ${proxy ? 'disabled' : ''}><span>${proxy ? 'Proxy · not physical' : 'Collected'}</span>${count > 1 ? `<b>×${count}</b>` : ''}</label>` : '';
   return `<article class="deck-visual-card">
     <span class="deck-qty">${count}×</span>
     <button class="deck-card-art" type="button" ${preview} aria-label="View ${escapeHtml(name)}">${art}</button>
-    ${status ? `<span class="deck-ownership-ribbon">${escapeHtml(status)}</span>` : ''}
+    ${proxy ? '<span class="deck-proxy-ribbon">PROXY</span>' : status ? `<span class="deck-ownership-ribbon">${escapeHtml(status)}</span>` : ''}
     ${actions}
     <span class="deck-visual-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
     ${buildCheck}
@@ -657,6 +708,9 @@ function renderDeckBuilder() {
     : state.deckValidation && (!state.deckValidation.valid || state.deckValidation.collection_complete === false)
     ? 'Save as draft' : 'Save deck';
   $('#export-deck').disabled = !hasCards;
+  const proxyLines = proxyDeckLines();
+  $('#export-proxy-cards').disabled = !proxyLines.length;
+  $('#export-proxy-cards').textContent = `Export proxy list${proxyLines.length ? ` · ${proxyLines.length} lines` : ''}`;
   $('#copy-deck-export').disabled = !hasCards;
   updateUnownedCsvButton();
   $('#simulate-deck').disabled = !state.deckInfo || scanned || format === 'scanned' || !state.simulationAvailable;
@@ -681,7 +735,8 @@ function renderDeckBuilder() {
   const spells = selected.filter(item => item.card && !item.card.typeLine.includes('Land'));
   const spellCount = spells.reduce((sum,item) => sum + item.count, 0);
   const averageMv = spellCount ? spells.reduce((sum,item) => sum + item.card.manaValue * item.count, 0) / spellCount : 0;
-  $('#deck-summary').innerHTML = `<span><strong>${deckTotal('main') + deckTotal('commanders')}</strong> deck cards</span><span><strong>${Object.keys(state.deck.main).length}</strong> unique main</span><span><strong>${creatures}</strong> creatures</span><span><strong>${lands}</strong> lands</span><span><strong>${averageMv.toFixed(2)}</strong> avg. mana value</span>`;
+  const proxyCopies = proxyDeckLines().reduce((sum, line) => sum + Number(line.match(/^\d+/)?.[0] || 0), 0);
+  $('#deck-summary').innerHTML = `<span><strong>${deckTotal('main') + deckTotal('commanders')}</strong> deck cards</span><span><strong>${Object.keys(state.deck.main).length}</strong> unique main</span><span><strong>${creatures}</strong> creatures</span><span><strong>${lands}</strong> lands</span><span><strong>${proxyCopies}</strong> proxy copies</span><span><strong>${averageMv.toFixed(2)}</strong> avg. mana value</span>`;
   renderDeckFormatAnalysis();
   renderDeckPrimer();
   const query = normalize($('#deck-search').value);
@@ -724,12 +779,13 @@ function renderBuildDeckProgress() {
   for (const section of ['commanders', 'main', 'sideboard']) {
     for (const [name, count] of Object.entries(state.deck[section] || {})) {
       total += Number(count) || 0;
-      if (checks[buildEntryKey(section, name)]) done += Number(count) || 0;
+      if (checks[buildEntryKey(section, name)] && !isProxyCard(name)) done += Number(count) || 0;
       else remaining += Number(count) || 0;
     }
   }
   progress.hidden = false;
-  progress.textContent = `${done} of ${total} cards collected. Each checkbox marks all copies of that card as collected.`;
+  const proxyCopies = proxyDeckLines().reduce((sum, line) => sum + Number(line.match(/^\d+/)?.[0] || 0), 0);
+  progress.textContent = `${done} of ${total} cards are physical and collected. ${proxyCopies} proxy copies are counted as not physical.`;
   mtgprintButton.hidden = false;
   mtgprintButton.disabled = remaining === 0;
   mtgprintButton.textContent = remaining ? `View cards to print · ${remaining} remaining` : 'All cards marked collected';
@@ -741,7 +797,7 @@ async function openRemainingCardsInMtgPrint() {
   let copies = 0;
   for (const section of ['commanders', 'main', 'sideboard']) {
     for (const [name, count] of Object.entries(state.deck[section] || {})) {
-      if (!checks[buildEntryKey(section, name)] && Number(count) > 0) {
+      if ((!checks[buildEntryKey(section, name)] || isProxyCard(name)) && Number(count) > 0) {
         lines.push(`${Number(count)} ${name}`);
         copies += Number(count);
       }
@@ -753,7 +809,7 @@ async function openRemainingCardsInMtgPrint() {
     return;
   }
   $('#proxy-print-list').value = lines.join('\n');
-  $('#proxy-print-summary').textContent = `${copies} proxy copies across ${lines.length} card names are not marked collected.`;
+  $('#proxy-print-summary').textContent = `${copies} copies across ${lines.length} card names are still needed, including any cards marked as proxies.`;
   $('#proxy-print-status').textContent = '';
   $('#proxy-print-dialog').showModal();
   $('#proxy-print-list').focus();
@@ -817,7 +873,7 @@ function deckPayload() {
   const metadata = preserveAnalysis
     ? Object.fromEntries(metadataFields.filter(field => Object.prototype.hasOwnProperty.call(state.deckInfo, field))
       .map(field => [field, state.deckInfo[field]])) : {};
-  return {...state.deck, name: $('#deck-name').value.trim() || 'Untitled Deck', format: $('#deck-format').value,
+  return {...state.deck, proxy_cards: {...(state.deck.proxy_cards || {})}, name: $('#deck-name').value.trim() || 'Untitled Deck', format: $('#deck-format').value,
     front_card: $('#deck-format').value === 'commander' ? '' : state.deckFrontCard,
     ...metadata,
     ...(state.deckInfo?.ownership_mode === 'proposal' ? {ownership_mode: 'proposal'} : {}),
@@ -917,14 +973,14 @@ function onDeckFormatChange() {
 }
 function showDeckEditor() { state.deckEditorActive = true; $('#deck-lobby').hidden = true; $('#deck-builder').hidden = false; }
 function showDeckLobby() { state.deckEditorActive = false; $('#deck-builder').hidden = true; $('#deck-lobby').hidden = false; }
-function newDeck() { closeHandTester(); clearDeckValidation(); showDeckEditor(); state.deckInfo = null; state.deckFrontCard = ''; state.reservationDeck = null; if ($('#deck-format').value === 'scanned') $('#deck-format').value = 'commander'; state.deck = {main: {}, sideboard: {}, commanders: {}}; $('#deck-name').value = 'New Deck'; $('#deck-status').textContent = ''; renderDeckBuilder(); }
+function newDeck() { closeHandTester(); clearDeckValidation(); showDeckEditor(); state.deckInfo = null; state.deckFrontCard = ''; state.activeDeckProxyCard = ''; state.reservationDeck = null; if ($('#deck-format').value === 'scanned') $('#deck-format').value = 'commander'; state.deck = {main: {}, sideboard: {}, commanders: {}, proxy_cards: {}}; $('#deck-name').value = 'New Deck'; $('#deck-status').textContent = ''; renderDeckBuilder(); }
 function createNewDeck() {
   newDeck();
   $('#deck-status').textContent = 'Choose a format, add cards, then validate and save your deck.';
   $('#deck-editor').scrollIntoView({behavior: 'smooth', block: 'start'});
   $('#deck-name').focus();
 }
-function loadSavedDeck(deck) { showDeckEditor(); closeHandTester(); clearDeckValidation(); state.buildMode = false; state.deckInfo = deck; state.deckFrontCard = deck.front_card || ''; state.reservationDeck = {name: deck.name, format: deck.format}; state.deck = {main: {...deck.main}, sideboard: {...(deck.sideboard || {})}, commanders: {...(deck.commanders || {})}}; $('#deck-name').value = deck.name; $('#deck-format').value = deck.format; $('#chat-deck').value = deck.name; renderDeckBuilder(); if (deck.format !== 'scanned') checkSavedDeck(deck); }
+function loadSavedDeck(deck) { showDeckEditor(); closeHandTester(); clearDeckValidation(); state.buildMode = false; state.deckInfo = deck; state.deckFrontCard = deck.front_card || ''; state.reservationDeck = {name: deck.name, format: deck.format}; state.deck = {main: {...deck.main}, sideboard: {...(deck.sideboard || {})}, commanders: {...(deck.commanders || {})}, proxy_cards: {...(deck.proxy_cards || {})}}; $('#deck-name').value = deck.name; $('#deck-format').value = deck.format; $('#chat-deck').value = deck.name; renderDeckBuilder(); if (deck.format !== 'scanned') checkSavedDeck(deck); }
 function exportCurrentDeck() {
   const deck = {...state.deck, name: $('#deck-name').value.trim() || 'deck'};
   const kind = $('#deck-export-format').value;
@@ -938,6 +994,26 @@ function exportCurrentDeck() {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function proxyDeckLines(deck = state.deck) {
+  const proxies = deck.proxy_cards || {};
+  const counts = new Map();
+  for (const section of ['commanders', 'main', 'sideboard']) {
+    for (const [name, count] of Object.entries(deck[section] || {})) {
+      if (proxies[name] && Number(count) > 0) counts.set(name, (counts.get(name) || 0) + Number(count));
+    }
+  }
+  return [...counts].map(([name, count]) => `${count} ${name}`);
+}
+function exportProxyCards() {
+  const deck = {...state.deck, name: $('#deck-name').value.trim() || 'deck'};
+  const lines = proxyDeckLines(deck);
+  if (!lines.length) return;
+  const blob = new Blob([lines.join('\n') + '\n'], {type: 'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a'); link.href = url;
+  link.download = `${MtgDeckExport.filename(deck, 'txt').replace(/\.txt$/i, '')}-proxies.txt`;
+  document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 async function copyCurrentDeckExport() {
   const deck = {...state.deck, name: $('#deck-name').value.trim() || 'deck'};
@@ -1136,6 +1212,7 @@ async function saveDeck() {
 }
 $('#deck-card-list').addEventListener('click', event => { const button = event.target.closest('[data-add]'); if (button) addToDeck(button.dataset.card, button.dataset.add); });
 $('#export-deck').addEventListener('click', exportCurrentDeck);
+$('#export-proxy-cards').addEventListener('click', exportProxyCards);
 $('#copy-deck-export').addEventListener('click', copyCurrentDeckExport);
 $('#download-unowned-csv').addEventListener('click', downloadUnownedCsv);
 $('.deck-list-panel').addEventListener('click', event => { const add = event.target.closest('[data-add]'); const remove = event.target.closest('[data-remove]'); if (add) addToDeck(add.dataset.card, add.dataset.add); if (remove) removeFromDeck(remove.dataset.card, remove.dataset.remove); });
@@ -1147,7 +1224,7 @@ $('#copy-proxy-list').addEventListener('click', copyProxyPrintList);
 $('#download-proxy-list').addEventListener('click', downloadProxyPrintList);
 $('#decks-view').addEventListener('click', event => {
   const preview = event.target.closest('[data-preview-index]');
-  if (preview) openCard(Number(preview.dataset.previewIndex));
+  if (preview) openCard(Number(preview.dataset.previewIndex), preview.dataset.deckProxyCard || '');
   const catalogCard = event.target.closest('[data-deck-card]');
   if (catalogCard) openDeckCatalogCard(catalogCard.dataset.deckCard);
 });
@@ -1156,6 +1233,8 @@ $('#dialog-content').addEventListener('change', event => {
   if (toggle) { chooseScannedCommander(toggle.checked ? toggle.dataset.commanderCard : ''); return; }
   const front = event.target.closest('#deck-front-toggle');
   if (front) chooseDeckFront(front.checked ? front.dataset.deckFrontCard : '');
+  const proxy = event.target.closest('#deck-proxy-toggle');
+  if (proxy) setDeckCardProxy(proxy.dataset.proxyCard, proxy.checked);
 });
 $('#deck-format-analysis').addEventListener('click', event => {
   const row = event.target.closest('[data-legality-format]');
@@ -1479,7 +1558,7 @@ async function saveChatDeck(index) {
     state.savedDecks = [...state.savedDecks.filter(deck => deck.name !== result.deck.name || deck.format !== result.deck.format), result.deck];
     state.deckInfo = result.deck;
     state.reservationDeck = {name: result.deck.name, format: result.deck.format};
-    state.deck = {main:{...result.deck.main},sideboard:{...(result.deck.sideboard || {})},commanders:{...(result.deck.commanders || {})}};
+    state.deck = {main:{...result.deck.main},sideboard:{...(result.deck.sideboard || {})},commanders:{...(result.deck.commanders || {})},proxy_cards:{...(result.deck.proxy_cards || {})}};
     $('#deck-name').value = result.deck.name;
     $('#deck-format').value = result.deck.format;
     $('#chat-deck').value = result.deck.name;
